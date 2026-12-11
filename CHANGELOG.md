@@ -1,0 +1,13 @@
+# Changelog
+
+## 0.1.0 (2026-12-11)
+
+First version.
+
+- A miniature of the tiled windows on the current workspace, each a block in proportion to its size, the active one strongest; a bar above and below marks the part of the row on screen.
+- While the scratchpad is on show, its windows instead.
+- A click on a block focuses that window; the pointer stays on the bar unless `keepPointer` is off, and your own warp setting is put back afterwards.
+- The app's icon in each block, from its launcher entry, sized to the block and left out of blocks too small for it.
+- Hover shows the app's name, then the window's title.
+- Settings `unit`, `maxWidth` and `keepPointer`.
+- Top and bottom bars only.

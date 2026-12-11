@@ -1,0 +1,137 @@
+// Geometry for the window strip: turns the windows of one workspace into
+// blocks on a miniature of the row. No QML in here, so node can test it
+// (tests/model.test.js).
+//
+// wins:  [{ address, x, y, w, h }]   window rectangles, logical pixels
+// view:  { x, y, w, h }              the part of the row the screen shows
+// opts:  { height, unit, maxWidth }  strip height; pixels one screen width
+//                                    takes; the widest the strip may get
+// Returns { width, blocks: [{ address, x, y, w, h, onScreen }], frame }.
+// frame marks what the screen shows. It is drawn whenever there is a window,
+// also when nothing is off screen (a lone window without
+// it read as not selected).
+
+function layout(wins, view, opts) {
+  var empty = { width: 0, blocks: [], frame: null }
+  if (!wins || wins.length === 0 || !view || !(view.w > 0) || !(view.h > 0)) return empty
+
+  var lo = view.x
+  var hi = view.x + view.w
+  for (var i = 0; i < wins.length; i++) {
+    lo = Math.min(lo, wins[i].x)
+    hi = Math.max(hi, wins[i].x + wins[i].w)
+  }
+
+  // A long row is squeezed to fit rather than pushing the bar's other widgets.
+  var sx = opts.unit / view.w
+  if ((hi - lo) * sx > opts.maxWidth) sx = opts.maxWidth / (hi - lo)
+  var sy = opts.height / view.h
+
+  var ordered = wins.slice().sort(function(a, b) { return a.x - b.x || a.y - b.y })
+  var blocks = []
+  for (var j = 0; j < ordered.length; j++) {
+    var win = ordered[j]
+    var left = Math.round((win.x - lo) * sx)
+    var right = Math.round((win.x + win.w - lo) * sx)
+    var top = Math.max(0, Math.round((win.y - view.y) * sy))
+    var bottom = Math.min(opts.height, Math.round((win.y + win.h - view.y) * sy))
+    // One pixel between neighbours, never less than a visible sliver.
+    var w = Math.max(3, right - left - 1)
+    var h = Math.max(3, bottom - top - (bottom < opts.height ? 1 : 0))
+
+    var shown = Math.min(win.x + win.w, view.x + view.w) - Math.max(win.x, view.x)
+    blocks.push({
+      address: win.address, x: left, y: top, w: w, h: h,
+      // More than half showing counts as on screen.
+      onScreen: win.w > 0 && shown / win.w > 0.5
+    })
+  }
+
+  var frame = { x: Math.round((view.x - lo) * sx), w: Math.round(view.w * sx) }
+  return { width: Math.round((hi - lo) * sx), blocks: blocks, frame: frame }
+}
+
+// A click focuses a window by its address. The address is put into
+// Hyprland's Lua, so only a hex address is accepted. Every command is an
+// argument list for hyprctl, never a shell string.
+// With holdWarps, warps go off in the same call, before the focus moves the
+// pointer; the caller puts the user's own setting back afterwards.
+function focusCommand(address, holdWarps) {
+  if (typeof address !== "string" || !/^0x[0-9a-f]+$/i.test(address)) return null
+  var focus = 'hl.dispatch(hl.dsp.focus({window = hl.get_window("address:' + address + '")}))'
+  return ["hyprctl", "eval", (holdWarps ? "hl.config({cursor = {no_warps = true}}); " : "") + focus]
+}
+
+function warpsCommand(off) {
+  return ["hyprctl", "eval", "hl.config({cursor = {no_warps = " + (off ? "true" : "false") + "}})"]
+}
+
+// The output of `hyprctl getoption cursor:no_warps -j`: the user's own warp
+// setting, so it can be put back after a click. null when it cannot be read.
+function parseNoWarps(text) {
+  try {
+    var o = JSON.parse(String(text))
+    return o && typeof o.bool === "boolean" ? o.bool : null
+  } catch (e) {
+    return null
+  }
+}
+
+// A Chromium web app's window class is "chrome-<site>__<path>-<profile>";
+// its site, without "www.", or "" for any other class.
+function webAppHost(cls) {
+  var m = /^(?:chrome|chromium|msedge|brave)-([^_]+)__/.exec(String(cls || ""))
+  return m ? m[1].replace(/^www\./, "") : ""
+}
+
+// A window class made readable, for an app without a desktop entry: a web
+// app's site, a reverse-domain id's last part, a Windows program without
+// ".exe"; anything else as it is.
+function className(cls) {
+  var c = String(cls || "")
+  var host = webAppHost(c)
+  if (host) return host
+  if (/^[a-z0-9-]+(\.[A-Za-z0-9_-]+){2,}$/.test(c)) return c.slice(c.lastIndexOf(".") + 1)
+  return c.replace(/\.exe$/i, "")
+}
+
+// The hover label: the window's title, or its class without one, capped.
+var MAX_HOVER = 200
+// The hover label: the app's name, then the window's title, one line, capped.
+// appName is the desktop entry's name when the caller found one, else the
+// window's class stands in. A title that is the app's name, or ends with it
+// after a dash ("Inbox — Mozilla Firefox"), drops the repeat.
+function hoverText(win, appName) {
+  if (!win) return ""
+  var app = String(appName || className(win.appId)).trim()
+  var title = String(win.title || "").trim()
+  if (app) {
+    if (title === app) title = ""
+    else {
+      var tail = [" - ", " \u2013 ", " \u2014 ", " | ", " \u00b7 "]
+      for (var k = 0; k < tail.length; k++) {
+        if (title.length > app.length + tail[k].length && title.slice(-(app.length + tail[k].length)) === tail[k] + app) {
+          title = title.slice(0, title.length - app.length - tail[k].length).trim()
+          break
+        }
+      }
+    }
+  }
+  var t = app && title ? app + " \u2014 " + title : (app || title)
+  return t.length > MAX_HOVER ? t.slice(0, MAX_HOVER - 1) + "\u2026" : t
+}
+
+// The app icon drawn in a block: the block's smaller side less a pixel of
+// margin each way, at most 12 px, and none below 8 px, where it would be a
+// smudge (two windows stacked in one column, or a long row squeezed to fit).
+var ICON_MAX = 12, ICON_MIN = 8
+function iconSize(w, h) {
+  var s = Math.min(ICON_MAX, Math.min(w, h) - 2)
+  return s >= ICON_MIN ? s : 0
+}
+
+if (typeof module !== "undefined") module.exports = {
+  layout: layout, focusCommand: focusCommand, warpsCommand: warpsCommand,
+  parseNoWarps: parseNoWarps, hoverText: hoverText,
+  webAppHost: webAppHost, className: className, iconSize: iconSize
+}

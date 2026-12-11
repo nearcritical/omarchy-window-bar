@@ -1,0 +1,89 @@
+// Run: node tests/model.test.js
+// All comparisons are exact: the model returns whole pixels.
+const assert = require("node:assert/strict")
+const { layout } = require("../Model.js")
+
+const view = { x: 0, y: 26, w: 2400, h: 1324 }
+const opts = { height: 16, unit: 52, maxWidth: 260 }
+const win = (address, x, w, y = 39, h = 1298) => ({ address, x, y, w, h })
+
+// The reason the widget exists: a window off to the right must be marked off
+// screen and the frame must stop short of it. (Workspace 1 on 2026-12-05:
+// herdr filling the screen, a terminal hidden to its right.)
+{
+  const out = layout([win("herdr", 13, 2374), win("term", 2403, 1179)], view, opts)
+  assert.deepEqual(out.blocks.map(b => b.onScreen), [true, false])
+  assert.equal(out.frame.x, 0)
+  assert.equal(out.frame.w, 52)
+  assert.ok(out.blocks[1].x >= out.frame.x + out.frame.w, "the hidden window sits outside the frame")
+  assert.ok(out.width > out.frame.w, "the strip extends past the frame on the side with hidden windows")
+}
+
+// Windows hidden on the left push the frame to the right, so the side is readable.
+{
+  const out = layout([win("a", -1187, 1179), win("b", 13, 1179), win("c", 1208, 1179)], view, opts)
+  assert.deepEqual(out.blocks.map(b => b.onScreen), [false, true, true])
+  assert.equal(out.frame.x, 26)
+  assert.equal(out.blocks[0].x, 0)
+}
+
+// Everything on screen (a tiling workspace, or one window alone): the frame
+// is still drawn and spans the whole strip, so the strip looks the same on
+// every workspace and a lone window does not read as unselected.
+{
+  const one = layout([win("only", 13, 2374)], view, opts)
+  assert.deepEqual(one.frame, { x: 0, w: 52 })
+  assert.equal(one.width, 52)
+  const out = layout([win("a", 13, 1179), win("b", 1208, 1179)], view, opts)
+  assert.deepEqual(out.frame, { x: 0, w: 52 })
+  assert.deepEqual(out.blocks.map(b => b.onScreen), [true, true])
+  assert.equal(out.width, 52)
+}
+
+// Order follows the screen, left to right, whatever order Hyprland lists them in.
+{
+  const out = layout([win("right", 1208, 1179), win("left", 13, 1179)], view, opts)
+  assert.deepEqual(out.blocks.map(b => b.address), ["left", "right"])
+}
+
+// Two windows stacked in one column share its height and do not overlap.
+{
+  const out = layout([win("top", 13, 1179, 39, 644), win("bottom", 13, 1179, 693, 644)], view, opts)
+  const [top, bottom] = out.blocks
+  assert.equal(top.x, bottom.x)
+  assert.ok(top.y + top.h <= bottom.y, "stacked windows must not overlap")
+  assert.ok(bottom.y + bottom.h <= opts.height)
+}
+
+// A long row is squeezed to the cap instead of growing without limit.
+{
+  const many = []
+  for (let i = 0; i < 12; i++) many.push(win("w" + i, 13 + i * 1195, 1179))
+  const out = layout(many, view, opts)
+  assert.ok(out.width <= opts.maxWidth)
+  assert.equal(out.blocks.length, 12)
+  assert.ok(out.blocks.every(b => b.w >= 3), "every window keeps a visible sliver")
+}
+
+// Nothing to draw must not throw: an empty workspace, or a monitor not yet known.
+assert.deepEqual(layout([], view, opts), { width: 0, blocks: [], frame: null })
+assert.deepEqual(layout([win("a", 0, 100)], null, opts), { width: 0, blocks: [], frame: null })
+
+console.log("model: all tests passed")
+
+// The app icon fits the block it sits in. A quarter-width window is the case
+// that matters: at 52 px a screen it is 12 px wide and must still get an
+// icon, shrunk to leave a pixel either side, not one spilling over its
+// neighbours. Two windows stacked in one column get none.
+{
+  const { iconSize } = require("../Model.js")
+  const quarter = layout([win("q", 13, 588)], view, opts).blocks[0]
+  assert.equal(quarter.w, 12)
+  assert.equal(iconSize(quarter.w, quarter.h), 10)
+  const full = layout([win("f", 13, 2374)], view, opts).blocks[0]
+  assert.equal(iconSize(full.w, full.h), 12, "a wide block's icon stops at 12 px")
+  const stacked = layout([win("t", 13, 2374, 39, 640)], view, opts).blocks[0]
+  assert.equal(iconSize(stacked.w, stacked.h), 0, "a half-height block stays plain")
+  assert.equal(iconSize(9, 16), 0, "below 8 px there is no icon")
+  assert.equal(iconSize(10, 16), 8)
+}

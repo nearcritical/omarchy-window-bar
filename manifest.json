@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.nearcritical.window-bar",
+  "name": "Window Bar",
+  "version": "0.1.0",
+  "author": "nearcritical",
+  "license": "MIT",
+  "description": "A miniature of the windows on the current workspace, for Hyprland's scrolling layout, with what is on screen marked",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Window Bar",
+    "description": "A miniature of the windows on the current workspace, for Hyprland's scrolling layout, with what is on screen marked",
+    "category": "Windows",
+    "allowMultiple": false,
+    "defaultSection": "left",
+    "defaults": {
+      "unit": 52,
+      "maxWidth": 260,
+      "keepPointer": true
+    }
+  }
+}
