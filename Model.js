@@ -61,21 +61,29 @@ function layout(wins, view, opts) {
 // latest click's timer puts them back. Nothing is left to the widget, so it
 // unloading or a command arriving late cannot leave warps off. A user who
 // keeps warps off, or a setting that cannot be read, is left alone.
+// A window that has closed changes nothing, and an earlier click's timer
+// stays armed. Otherwise the new timer is armed before the setting changes
+// and the focus cannot stop the command, so a rejected focus still ends in
+// the setting being put back.
 var HOLD = "__window_bar_hold"
 function focusCommand(address, keepPointer) {
   if (typeof address !== "string" || !/^0x[0-9a-f]+$/i.test(address)) return null
-  var focus = 'hl.dispatch(hl.dsp.focus({window = hl.get_window("address:' + address + '")}))'
-  if (!keepPointer) return ["hyprctl", "eval", focus]
+  var win = 'hl.get_window("address:' + address + '")'
+  if (!keepPointer) return ["hyprctl", "eval", "hl.dispatch(hl.dsp.focus({window = " + win + "}))"]
   return ["hyprctl", "eval",
+    "local w = " + win + "; " +
+    "if not w then return end; " +
+    "local focus = function() hl.dispatch(hl.dsp.focus({window = w})) end; " +
     "local h = " + HOLD + "; " +
-    "if h then h.timer:set_enabled(false) end; " +
     'if h or hl.get_config("cursor.no_warps") == false then ' +
-      "hl.config({cursor = {no_warps = true}}); " + focus + "; " +
       "local s = {}; " +
       "s.timer = hl.timer(function() if " + HOLD + " == s then " + HOLD + " = nil; " +
         'hl.config({cursor = {no_warps = false}}) end end, {timeout = 600, type = "oneshot"}); ' +
-      HOLD + " = s " +
-    "else " + focus + " end"]
+      HOLD + " = s; " +
+      "if h then h.timer:set_enabled(false) end; " +
+      "hl.config({cursor = {no_warps = true}}); " +
+      "pcall(focus) " +
+    "else pcall(focus) end"]
 }
 
 // A Chromium web app's window class is "chrome-<site>__<path>-<profile>";
@@ -96,7 +104,6 @@ function className(cls) {
   return c.replace(/\.exe$/i, "")
 }
 
-// The hover label: the window's title, or its class without one, capped.
 var MAX_HOVER = 200
 // The hover label: the app's name, then the window's title, one line, capped.
 // appName is the desktop entry's name when the caller found one, else the

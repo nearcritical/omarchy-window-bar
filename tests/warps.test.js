@@ -20,9 +20,11 @@ local function say(s) log[#log + 1] = s end
 hl = {
   get_config = function(k) assert(k == "cursor.no_warps"); return cfg end,
   config = function(t) cfg = t.cursor.no_warps; say("warps_off=" .. tostring(cfg)) end,
-  get_window = function(q) return q end,
-  dsp = { focus = function(o) return o.window end },
-  dispatch = function(w) say("focus " .. w) end,
+  -- 0xdead has closed: no window. 0xbad0 exists, but Hyprland rejects the
+  -- focus (closed between lookup and focus).
+  get_window = function(q) if q == "address:0xdead" then return nil end; return q end,
+  dsp = { focus = function(o) assert(o.window, "no window"); return o.window end },
+  dispatch = function(w) if w == "address:0xbad0" then error("rejected") end; say("focus " .. w) end,
   timer = function(cb, o)
     local t = { cb = cb, on = true, timeout = o.timeout, type = o.type }
     function t:set_enabled(v) self.on = v end
@@ -31,7 +33,10 @@ hl = {
     return t
   end,
 }
-local function CLICK(script) assert(load(script))() end
+local function CLICK(script)
+  local ok, err = pcall(assert(load(script)))
+  if not ok then say("error") end
+end
 local function FIRE() for _, t in ipairs(timers) do if t.on then t.on = false; t.cb() end end end
 ${steps}
 say("end warps_off=" .. tostring(cfg))
@@ -47,11 +52,12 @@ function script(address) {
   return JSON.stringify(cmd[2])
 }
 const a = script("0xab"), b = script("0xcd")
+const gone = script("0xdead"), rejected = script("0xbad0")
 
 // Warps on: off before the focus moves anything, back on 600 ms later, by
 // Hyprland's own timer.
 assert.deepEqual(run("false", `CLICK(${a}) FIRE()`), [
-  "warps_off=true", "focus address:0xab", "timer 600 oneshot",
+  "timer 600 oneshot", "warps_off=true", "focus address:0xab",
   "warps_off=false", "end warps_off=false"])
 
 // Warps already off: left alone, no timer.
@@ -64,8 +70,25 @@ assert.deepEqual(run("nil", `CLICK(${a}) FIRE()`), ["focus address:0xab", "end w
 // (true); it must keep holding, and only the last click's timer puts the
 // user's setting back.
 assert.deepEqual(run("false", `CLICK(${a}) CLICK(${b}) FIRE()`), [
-  "warps_off=true", "focus address:0xab", "timer 600 oneshot",
-  "warps_off=true", "focus address:0xcd", "timer 600 oneshot",
+  "timer 600 oneshot", "warps_off=true", "focus address:0xab",
+  "timer 600 oneshot", "warps_off=true", "focus address:0xcd",
+  "warps_off=false", "end warps_off=false"])
+
+// A window that has closed (marketplace review on 4430433): nothing is
+// changed, and a hold from an earlier click stays armed and still ends.
+assert.deepEqual(run("false", `CLICK(${gone}) FIRE()`), ["end warps_off=false"])
+assert.deepEqual(run("false", `CLICK(${a}) CLICK(${gone}) FIRE()`), [
+  "timer 600 oneshot", "warps_off=true", "focus address:0xab",
+  "warps_off=false", "end warps_off=false"])
+
+// Hyprland rejects the focus: the put-back is armed before the setting
+// changes, so warps still come back, alone or after an earlier click.
+assert.deepEqual(run("false", `CLICK(${rejected}) FIRE()`), [
+  "timer 600 oneshot", "warps_off=true",
+  "warps_off=false", "end warps_off=false"])
+assert.deepEqual(run("false", `CLICK(${a}) CLICK(${rejected}) FIRE()`), [
+  "timer 600 oneshot", "warps_off=true", "focus address:0xab",
+  "timer 600 oneshot", "warps_off=true",
   "warps_off=false", "end warps_off=false"])
 
 // Without keepPointer the click is the focus alone.

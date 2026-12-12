@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2 (2026-12-12)
+
+- A click on a window that has just closed no longer leaves pointer warps off: the put-back is armed before the setting changes, and a rejected focus no longer stops it.
+
 ## 0.1.1 (2026-12-12)
 
 - Your warp setting is now put back by Hyprland itself, in the same command as the click, so the widget being unloaded or a command arriving late can no longer leave pointer warps off for the session.
