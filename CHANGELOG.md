@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1 (2026-12-12)
+
+- Your warp setting is now put back by Hyprland itself, in the same command as the click, so the widget being unloaded or a command arriving late can no longer leave pointer warps off for the session.
+
 ## 0.1.0 (2026-12-11)
 
 First version.

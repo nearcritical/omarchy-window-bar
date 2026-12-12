@@ -7,23 +7,11 @@ const M = require("../Model.js")
 // anything else could run code there.
 assert.deepEqual(M.focusCommand("0x55d1a2b3c4"),
   ["hyprctl", "eval", 'hl.dispatch(hl.dsp.focus({window = hl.get_window("address:0x55d1a2b3c4")}))'])
-// Keeping the pointer on the bar: warps go off in the same call as the
-// focus, so the warp that follows the focus is the one suppressed.
-assert.deepEqual(M.focusCommand("0xab", true),
-  ["hyprctl", "eval", 'hl.config({cursor = {no_warps = true}}); hl.dispatch(hl.dsp.focus({window = hl.get_window("address:0xab")}))'])
 for (const bad of ["", "55d1", "0x", "0xZZ", '0x1")) os.execute("x', "0x1 ", null, undefined, 12])
-  assert.equal(M.focusCommand(bad), null, String(bad))
+  for (const keep of [false, true]) assert.equal(M.focusCommand(bad, keep), null, String(bad))
 
 // Commands are argument lists for hyprctl, never a shell string.
-assert.deepEqual(M.warpsCommand(true), ["hyprctl", "eval", "hl.config({cursor = {no_warps = true}})"])
-assert.deepEqual(M.warpsCommand(false), ["hyprctl", "eval", "hl.config({cursor = {no_warps = false}})"])
-
-// The user's own warp setting is read first and put back afterwards, so a user
-// who keeps warps off is left that way (the old code always turned them on).
-assert.equal(M.parseNoWarps('{"option": "cursor:no_warps", "bool": true, "set": true }'), true)
-assert.equal(M.parseNoWarps('{"option": "cursor:no_warps", "bool": false, "set": true }'), false)
-// Unreadable: null, and the caller then leaves warps alone rather than guess.
-for (const bad of ["", "not json", '{"bool": "yes"}', "{}"]) assert.equal(M.parseNoWarps(bad), null, bad)
+// keepPointer: tests/warps.test.js runs the command in Lua.
 
 // Hover label: the app's name, then the title (2026-12-11), so a block
 // says which app it is before what it shows. The name is the desktop entry's

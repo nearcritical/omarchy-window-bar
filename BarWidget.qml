@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
-import Quickshell.Io
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
@@ -138,47 +137,11 @@ BarWidget {
   }
 
   // By address, because a class is not an identity. With keepPointer the
-  // pointer stays on the bar: Hyprland warps it to the focused window's
-  // centre, so warps go off with the focus and the user's own setting is put
-  // back 0.6 s later (the scrolling layout moves first, the warp follows).
-  // The setting is read before each click, not assumed.
-  property string pendingAddress: ""
-  property bool restoreWarps: false
-
+  // pointer stays on the bar; Model.focusCommand does the whole click inside
+  // Hyprland, including putting the user's warp setting back.
   function focusWindow(address) {
-    if (Model.focusCommand(address, false) === null) return
-    if (!root.conf.keepPointer) {
-      Quickshell.execDetached(Model.focusCommand(address, false))
-    } else if (warpRestore.running) {
-      // A click while warps are still held: the setting read now would be
-      // ours, so keep the one read before and wait again.
-      Quickshell.execDetached(Model.focusCommand(address, true))
-      warpRestore.restart()
-    } else {
-      root.pendingAddress = address
-      warpProbe.running = true
-    }
-  }
-
-  Process {
-    id: warpProbe
-    command: ["hyprctl", "getoption", "cursor:no_warps", "-j"]
-    stdout: StdioCollector { id: warpOut }
-    onExited: {
-      var own = Model.parseNoWarps(warpOut.text)
-      var address = root.pendingAddress
-      root.pendingAddress = ""
-      // Unreadable, or warps already off: focus and leave the setting alone.
-      root.restoreWarps = own === false
-      Quickshell.execDetached(Model.focusCommand(address, root.restoreWarps))
-      if (root.restoreWarps) warpRestore.restart()
-    }
-  }
-
-  Timer {
-    id: warpRestore
-    interval: 600
-    onTriggered: if (root.restoreWarps) Quickshell.execDetached(Model.warpsCommand(false))
+    var cmd = Model.focusCommand(address, root.conf.keepPointer)
+    if (cmd !== null) Quickshell.execDetached(cmd)
   }
 
   // Shown from the first window on, so the strip does not come and go; an

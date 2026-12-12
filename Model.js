@@ -54,27 +54,28 @@ function layout(wins, view, opts) {
 // A click focuses a window by its address. The address is put into
 // Hyprland's Lua, so only a hex address is accepted. Every command is an
 // argument list for hyprctl, never a shell string.
-// With holdWarps, warps go off in the same call, before the focus moves the
-// pointer; the caller puts the user's own setting back afterwards.
-function focusCommand(address, holdWarps) {
+// With keepPointer, one command does the whole click inside Hyprland: if the
+// user's warps are on (or still held by a click before), they go off before
+// the focus moves the pointer, and Hyprland's own timer puts them back on
+// 600 ms later (the scrolling layout moves first, the warp follows). Only the
+// latest click's timer puts them back. Nothing is left to the widget, so it
+// unloading or a command arriving late cannot leave warps off. A user who
+// keeps warps off, or a setting that cannot be read, is left alone.
+var HOLD = "__window_bar_hold"
+function focusCommand(address, keepPointer) {
   if (typeof address !== "string" || !/^0x[0-9a-f]+$/i.test(address)) return null
   var focus = 'hl.dispatch(hl.dsp.focus({window = hl.get_window("address:' + address + '")}))'
-  return ["hyprctl", "eval", (holdWarps ? "hl.config({cursor = {no_warps = true}}); " : "") + focus]
-}
-
-function warpsCommand(off) {
-  return ["hyprctl", "eval", "hl.config({cursor = {no_warps = " + (off ? "true" : "false") + "}})"]
-}
-
-// The output of `hyprctl getoption cursor:no_warps -j`: the user's own warp
-// setting, so it can be put back after a click. null when it cannot be read.
-function parseNoWarps(text) {
-  try {
-    var o = JSON.parse(String(text))
-    return o && typeof o.bool === "boolean" ? o.bool : null
-  } catch (e) {
-    return null
-  }
+  if (!keepPointer) return ["hyprctl", "eval", focus]
+  return ["hyprctl", "eval",
+    "local h = " + HOLD + "; " +
+    "if h then h.timer:set_enabled(false) end; " +
+    'if h or hl.get_config("cursor.no_warps") == false then ' +
+      "hl.config({cursor = {no_warps = true}}); " + focus + "; " +
+      "local s = {}; " +
+      "s.timer = hl.timer(function() if " + HOLD + " == s then " + HOLD + " = nil; " +
+        'hl.config({cursor = {no_warps = false}}) end end, {timeout = 600, type = "oneshot"}); ' +
+      HOLD + " = s " +
+    "else " + focus + " end"]
 }
 
 // A Chromium web app's window class is "chrome-<site>__<path>-<profile>";
@@ -131,7 +132,6 @@ function iconSize(w, h) {
 }
 
 if (typeof module !== "undefined") module.exports = {
-  layout: layout, focusCommand: focusCommand, warpsCommand: warpsCommand,
-  parseNoWarps: parseNoWarps, hoverText: hoverText,
+  layout: layout, focusCommand: focusCommand, hoverText: hoverText,
   webAppHost: webAppHost, className: className, iconSize: iconSize
 }
