@@ -87,3 +87,16 @@ console.log("model: all tests passed")
   assert.equal(iconSize(9, 16), 0, "below 8 px there is no icon")
   assert.equal(iconSize(10, 16), 8)
 }
+
+// An icon is loaded at the size it is drawn on the screen, in device pixels,
+// so it is scaled once and stays sharp. Loaded at a fixed 32 and shrunk to
+// 19.2 on a 1.6 display, it came out soft. Exact: whole
+// pixels, rounded up so the picture is never stretched.
+{
+  const { iconSourceSize } = require("../Model.js")
+  assert.equal(iconSourceSize(12, 1.6), 20, "12 px at 1.6 is 19.2, loaded at 20")
+  assert.equal(iconSourceSize(12, 1), 12)
+  assert.equal(iconSourceSize(10, 2), 20)
+  assert.equal(iconSourceSize(0, 1.6), 0, "no icon, nothing loaded")
+  assert.equal(iconSourceSize(12, undefined), 12, "an unknown ratio counts as 1")
+}

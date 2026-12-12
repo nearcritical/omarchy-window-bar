@@ -138,7 +138,14 @@ function iconSize(w, h) {
   return s >= ICON_MIN ? s : 0
 }
 
+// The size an icon is loaded at: its drawn size in the screen's own pixels,
+// rounded up, so the picture is scaled once to fit and stays sharp.
+function iconSourceSize(side, ratio) {
+  return side > 0 ? Math.ceil(side * (ratio > 0 ? ratio : 1)) : 0
+}
+
 if (typeof module !== "undefined") module.exports = {
   layout: layout, focusCommand: focusCommand, hoverText: hoverText,
-  webAppHost: webAppHost, className: className, iconSize: iconSize
+  webAppHost: webAppHost, className: className, iconSize: iconSize,
+  iconSourceSize: iconSourceSize
 }

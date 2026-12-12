@@ -212,10 +212,11 @@ BarWidget {
           height: side
           visible: side > 0 && String(source) !== ""
           source: side > 0 && block.win ? root.appIcon(block.win.appId) : ""
-          sourceSize.width: 32
-          sourceSize.height: 32
+          // Loaded at its drawn size in device pixels and scaled once, so it
+          // stays sharp at a fractional scale (Model.iconSourceSize).
+          sourceSize.width: Model.iconSourceSize(side, Screen.devicePixelRatio)
+          sourceSize.height: Model.iconSourceSize(side, Screen.devicePixelRatio)
           smooth: true
-          mipmap: true
           asynchronous: true
           opacity: block.active ? 1 : block.modelData.onScreen ? 0.7 : 0.4
         }

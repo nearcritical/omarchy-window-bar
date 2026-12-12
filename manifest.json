@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.nearcritical.window-bar",
   "name": "Window Bar",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "author": "nearcritical",
   "license": "MIT",
   "description": "A miniature of the windows on the current workspace, for Hyprland's scrolling layout, with what is on screen marked",

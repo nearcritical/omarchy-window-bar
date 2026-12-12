@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.3 (2026-12-12)
+
+- App icons are sharp on a scaled screen: each is loaded at the size it is drawn, in the screen's own pixels, instead of a fixed 32 px shrunk to fit.
+- A new preview image, shaped for the marketplace card.
+
 ## 0.1.2 (2026-12-12)
 
 - A click on a window that has just closed no longer leaves pointer warps off: the put-back is armed before the setting changes, and a rejected focus no longer stops it.
