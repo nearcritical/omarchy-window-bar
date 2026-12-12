@@ -1,10 +1,12 @@
 # Window Bar
 
-A miniature of the windows on your current workspace, on the Omarchy bar. It is made for Hyprland's scrolling layout, where a window can sit wholly off screen to the left or right: each tiled window is a block in proportion to its size and place, with the app's icon in it, the active one strongest, windows off screen faintest, and a short bar above and below marks the part of the row the screen shows. Click a block to go to that window.
+A widget for the Omarchy bar that shows every window on your workspace at a glance, even the ones scrolled off screen. Click one to go to it.
+
+Window Bar is made for Hyprland's scrolling layout, where windows sit side by side in a row longer than the screen. It draws the whole row in miniature: each window is a block in proportion to its size, with its app's icon. A frame above and below marks the part your screen shows, the active window is brightest, and windows off screen are faintest.
 
 ![Window Bar on the bar](preview.png)
 
-It draws in the bar's own text colour, follows the theme, and runs nothing in the background: it redraws when Hyprland reports a change.
+It follows your theme, draws in the bar's own text colour, and runs nothing in the background: it redraws only when Hyprland reports a change.
 
 ## Install
 
@@ -13,7 +15,7 @@ omarchy plugin add https://github.com/nearcritical/omarchy-window-bar
 omarchy bar put io.github.nearcritical.window-bar --section left
 ```
 
-It sits well right of the workspace numbers.
+It works best just right of the workspace numbers.
 
 **Top and bottom bars only.** On a bar at the left or right edge it stays hidden: a row of windows does not read as a column.
 

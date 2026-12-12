@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.4 (2026-12-12)
+
+- Description and README opening say first that it is a widget for the Omarchy bar; the description no longer names the scrolling layout.
+- The preview shows the bar from its left edge: the Omarchy menu, the workspace numbers, then Window Bar.
+
 ## 0.1.3 (2026-12-12)
 
 - App icons are sharp on a scaled screen: each is loaded at the size it is drawn, in the screen's own pixels, instead of a fixed 32 px shrunk to fit.
