@@ -100,3 +100,39 @@ console.log("model: all tests passed")
   assert.equal(iconSourceSize(0, 1.6), 0, "no icon, nothing loaded")
   assert.equal(iconSourceSize(12, undefined), 12, "an unknown ratio counts as 1")
 }
+
+// It is drawn at exactly the pixels it was loaded at: squeezed from 20 to 19.2
+// it was blurred (2026-12-13). Compared to a billionth, for the division. The
+// rounding up must not push it past its block.
+{
+  const { iconSize, iconSourceSize, iconDrawnSize } = require("../Model.js")
+  for (const ratio of [1, 1.25, 1.333333, 1.5, 1.6, 1.666667, 2, undefined])
+    for (let w = 3; w <= 60; w++) {
+      const side = iconSize(w, 16), drawn = iconDrawnSize(side, ratio)
+      assert.ok(Math.abs(drawn * (ratio || 1) - iconSourceSize(side, ratio)) < 1e-9, `${side} at ${ratio}`)
+      assert.ok(drawn <= w, `icon wider than its ${w} px block at ${ratio}`)
+    }
+  assert.equal(iconDrawnSize(12, 1.6), 12.5)
+}
+
+// One-colour shapes. An icon name comes from a launcher entry, which any
+// installer can write, so it must never lead to a file outside the two folders.
+{
+  const fs = require("node:fs"), path = require("node:path")
+  const { shapePaths, shapeSvg } = require("../Model.js")
+  assert.deepEqual(shapePaths("firefox", "/u", "/p", "/o"), ["/u/firefox.svg.tpl", "/p/firefox.svg.tpl", "/o/icons/papercraft/firefox.svg.tpl"])
+  // A picture named like an app is not that app's icon: only the user can give it a shape.
+  assert.deepEqual(shapePaths("/a/My-App.png", "/u", "/p", "/o"), ["/u/My-App.svg.tpl"])
+  for (const bad of ["", null, "/", "/a/..", "/a/.b.png", "../x", "a/b", ".hidden"]) assert.deepEqual(shapePaths(bad, "/u", "/p", "/o"), [], String(bad))
+  assert.equal(shapeSvg('<svg a="{{ icon_main }}" b="{{icon_mark}}" c="{{ icon_body }}"/>', "#111111", "#222222"), '<svg a="#111111" b="#222222" c="none"/>')
+  // A role Omarchy adds later: the app's own icon, not a shape missing a piece.
+  assert.equal(shapeSvg('<svg a="{{ icon_new }}"/>', "#111111", "#222222"), "")
+  assert.equal(shapeSvg("", "#111111", "#222222"), "")
+  const own = path.join(__dirname, "../shapes"), omarchy = "/usr/share/omarchy/icons/papercraft"
+  for (const dir of [own, omarchy]) for (const f of fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => f.endsWith(".tpl")) : []) {
+    const t = fs.readFileSync(path.join(dir, f), "utf8"), out = shapeSvg(t, "#111111", "#222222")
+    assert.ok(out && !out.includes("{{"), f + " converts whole")
+    // The bar's SVG engine ignores clip paths: ours must not rely on one.
+    if (dir === own) assert.doesNotMatch(t, /clip-path=/, f)
+  }
+}

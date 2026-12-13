@@ -24,7 +24,7 @@ It works best just right of the workspace numbers.
 - One block per tiled window on the workspace on show; floating windows are left out. A workspace with no windows shows nothing.
 - Stacked windows share their column's width, one above the other.
 - While the scratchpad is on show, its windows instead, sliding in from the top.
-- The app's icon in the middle of each block, full strength on the active window and faded on the rest. It shrinks to fit a narrow block, and a block too small for it (two windows stacked in one column) stays plain.
+- The app's icon in the middle of each block, in the bar's own colours: its shape from Omarchy's icon templates, or, for an app Omarchy has not drawn, its own icon in grey. The block behind it shows which window is active. It shrinks to fit a narrow block, and a block too small for it (two windows stacked in one column) stays plain.
 - Hover over a block for the app's name and the window's title.
 - A click focuses the window, which scrolls it into view.
 
@@ -42,6 +42,18 @@ Window Bar does not fetch icons from websites or read your browser's files to fi
 
 The bar reads launcher entries when it starts, so a new one shows after that restart.
 
+The shapes are Omarchy's, adapted: `shapes/` holds this plugin's own versions of the Herdr and Ghostty ones, redrawn for the bar's size, with Omarchy's licence beside them.
+
+### A shape of your own
+
+An app without a shape shows its own icon in grey, which can come out darker than the rest. You can give it a shape, or replace one you don't like. The quickest way is to ask your coding agent, with the app's window open:
+
+> The Window Bar shows one of my apps as a grey picture, and I want a one-colour shape for it instead. Ask me which app, then find its window class with `hyprctl clients` and its launcher entry, and look at the icon the entry names. Draw a simple version of it as an SVG: one bold shape that fills a square and still reads at 20 pixels, coloured `{{ icon_main }}`, with any detail on top coloured `{{ icon_mark }}`. Use no other colours, no text, no clip paths and no filters. Save it as `~/.config/omarchy/icons/papercraft/<name>.svg.tpl`, where `<name>` is the entry's `Icon`, or, if that is a picture file, the file's name without its ending. Show me the result at 20 pixels, then tell me to restart the bar with `omarchy restart shell`.
+
+That folder is Omarchy's own place for your icons, so Omarchy also uses the drawing elsewhere the next time you change theme.
+
+To have every app's own icon in its own colours instead, turn `oneColor` off below.
+
 ## Settings
 
 On the widget's entry in `~/.config/omarchy/shell.json`, each optional:
@@ -50,13 +62,18 @@ On the widget's entry in `~/.config/omarchy/shell.json`, each optional:
 |---|---|---|
 | `unit` | `52` | Pixels one screen width takes on the strip, from 8 to 400; a half-width window is half of this. |
 | `maxWidth` | `260` | Widest the strip grows, from 40 to 2000 pixels; a longer row is squeezed to fit. |
+| `oneColor` | `true` | Draw app icons in the bar's own colours. Off, each app's own icon is shown in full colour. |
 | `keepPointer` | `true` | Keep the pointer on the bar when you click a block. Hyprland normally moves the pointer to the window it focuses; with this on, Window Bar turns that off for the moment of the click and then puts your own `cursor:no_warps` setting back as it was. |
 
 A value out of range, or of the wrong type, is ignored and the default used.
 
+Each takes effect at once:
+
 ```bash
-omarchy bar set io.github.nearcritical.window-bar maxWidth 320
+omarchy bar set io.github.nearcritical.window-bar unit 60 --json
+omarchy bar set io.github.nearcritical.window-bar maxWidth 320 --json
 omarchy bar set io.github.nearcritical.window-bar keepPointer false --json
+omarchy bar set io.github.nearcritical.window-bar oneColor false --json
 ```
 
 ## Redrawing after a swap

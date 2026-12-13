@@ -20,13 +20,16 @@ BarWidget {
   moduleName: "io.github.nearcritical.window-bar"
 
   // Settings from the bar entry, defaults in Settings.js: pixels one screen
-  // width takes, the widest the strip grows, and whether a click leaves the
-  // pointer on the bar.
+  // width takes, the widest the strip grows, whether a click leaves the
+  // pointer on the bar, and whether the app icons take the bar's colours.
   readonly property var conf: Settings.resolve(root.settings)
   readonly property int unit: conf.unit
   readonly property int maxStripWidth: conf.maxWidth
   readonly property int stripHeight: Math.max(8, root.barSize - Style.space(10))
   readonly property int framePad: 3
+  // Screen pixels to one of the bar's units, from the window: Qt's own
+  // Screen.devicePixelRatio says 2 on a screen scaled to 1.6.
+  readonly property real pixelRatio: root.QsWindow.window ? root.QsWindow.window.devicePixelRatio : 1
 
   readonly property var monitor: {
     var window = root.QsWindow.window
@@ -111,7 +114,7 @@ BarWidget {
     return ""
   }
 
-  // The app's icon from the same desktop entry, as a themed path; a web app
+  // The app's icon from the same desktop entry, a name or a path; a web app
   // takes its launcher's icon. "" when there is none: the block stays plain.
   function appIcon(appId) {
     if (!appId) return ""
@@ -124,9 +127,7 @@ BarWidget {
         if (String(apps[i].execString || "").indexOf("://" + host) >= 0 && apps[i].icon) { name = String(apps[i].icon); break }
       }
     }
-    if (!name) return ""
-    if (name.charAt(0) === "/") return "file://" + name
-    return Quickshell.iconPath(name, true)
+    return name
   }
 
   function windowAt(address) {
@@ -200,25 +201,20 @@ BarWidget {
         // and kept quiet: half strength for the active window, a quarter for
         // one on screen, an eighth for one off screen. The app's icon sits in
         // the middle where the block has room (sized in Model.iconSize),
-        // full strength on the active window and faded on the rest; no
-        // letters or numbers (design decisions, 2026-12-10 and 2026-12-11).
+        // solid on every block: faded, the block showed through it and it
+        // looked fuzzy (2026-12-13), and in the bar's colours (AppIcon.qml). No letters or numbers (design decisions,
+        // 2026-12-10 and 2026-12-11).
         radius: Math.min(2, Style.cornerRadius)
         color: Qt.rgba(ink.r, ink.g, ink.b, active ? 0.5 : modelData.onScreen ? 0.26 : 0.12)
 
-        Image {
-          readonly property int side: Model.iconSize(block.width, block.height)
+        AppIcon {
           anchors.centerIn: parent
-          width: side
-          height: side
-          visible: side > 0 && String(source) !== ""
-          source: side > 0 && block.win ? root.appIcon(block.win.appId) : ""
-          // Loaded at its drawn size in device pixels and scaled once, so it
-          // stays sharp at a fractional scale (Model.iconSourceSize).
-          sourceSize.width: Model.iconSourceSize(side, Screen.devicePixelRatio)
-          sourceSize.height: Model.iconSourceSize(side, Screen.devicePixelRatio)
-          smooth: true
-          asynchronous: true
-          opacity: block.active ? 1 : block.modelData.onScreen ? 0.7 : 0.4
+          name: side > 0 && block.win ? root.appIcon(block.win.appId) : ""
+          side: Model.iconSize(block.width, block.height)
+          pixelRatio: root.pixelRatio
+          oneColor: root.conf.oneColor
+          ink: block.ink
+          hole: root.bar ? root.bar.background : Commons.Color.background
         }
 
         MouseArea {

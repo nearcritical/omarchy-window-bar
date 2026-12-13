@@ -144,8 +144,45 @@ function iconSourceSize(side, ratio) {
   return side > 0 ? Math.ceil(side * (ratio > 0 ? ratio : 1)) : 0
 }
 
+// The size it is drawn at: those same pixels, in the bar's units. 12 at a
+// scale of 1.6 would be 19.2 pixels, so it is drawn at 12.5, which is 20.
+function iconDrawnSize(side, ratio) {
+  return iconSourceSize(side, ratio) / (ratio > 0 ? ratio : 1)
+}
+
+// Where an app's one-colour shape may be, best first: the user's own drawing in
+// Omarchy's folder for those, this plugin's for the bar's size, then Omarchy's
+// template. A launcher that names a picture file instead of an icon can only
+// have the user's, under the picture's name: "/a/Mail.png" is "Mail".
+function shapePaths(name, user, own, omarchy) {
+  var n = String(name || ""), picture = n.charAt(0) === "/"
+  if (picture) n = n.slice(n.lastIndexOf("/") + 1).replace(/\.[A-Za-z]+$/, "")
+  if (!/^[A-Za-z0-9][A-Za-z0-9._+-]*$/.test(n)) return []
+  var file = n + ".svg.tpl", mine = user + "/" + file
+  return picture ? [mine] : [mine, own + "/" + file, omarchy + "/icons/papercraft/" + file]
+}
+
+// An Omarchy icon template in two colours: the drawing in ink, what is drawn on
+// it in the colour behind the bar, and its window, edges and shadow left out.
+// "" when the template has a role not known here, so the app's own icon is
+// shown instead of a shape with a piece missing.
+var INK_ROLES = ["icon_main", "icon_main_end", "icon_orange", "icon_red"]
+var HOLE_ROLES = ["icon_mark", "icon_paper", "icon_ink"]
+var LEFT_OUT = ["icon_shadow", "icon_body", "icon_edge"]
+function shapeSvg(template, ink, hole) {
+  var known = true
+  var svg = String(template || "").replace(/\{\{\s*([^}]*?)\s*\}\}/g, function(all, role) {
+    if (INK_ROLES.indexOf(role) >= 0) return ink
+    if (HOLE_ROLES.indexOf(role) >= 0) return hole
+    if (LEFT_OUT.indexOf(role) < 0) known = false
+    return "none"
+  })
+  return known && svg.indexOf("<svg") >= 0 ? svg : ""
+}
+
 if (typeof module !== "undefined") module.exports = {
   layout: layout, focusCommand: focusCommand, hoverText: hoverText,
   webAppHost: webAppHost, className: className, iconSize: iconSize,
-  iconSourceSize: iconSourceSize
+  iconSourceSize: iconSourceSize, iconDrawnSize: iconDrawnSize,
+  shapePaths: shapePaths, shapeSvg: shapeSvg
 }
