@@ -1,8 +1,19 @@
 # Changelog
 
+## 0.1.6 (2026-12-20)
+
+- Drag a block along the strip to move its window, or its column of stacked windows, along the row.
+- Windows hidden by a "show desktop" key stay on the strip as outlines, and a click brings them back with the focus on the window you clicked. Off until you say where your key puts them: `hiddenWorkspace` and `hiddenCommand` (README, "Hidden windows").
+- A click into a window that is partly off screen moves the frame with the view. It used to stay where it was when the pointer alone had already given that window the focus.
+- While the scratchpad is open, its blocks and the frame are in the theme's accent color. They looked like any workspace's before.
+- In a light theme, the active window's icon is light, on a darker block. Dark themes are unchanged.
+- Herdr's shape is a ram's head with a large curled horn, so it can be told at the bar's size; it was the whole animal.
+- Strata has a shape of its own, so it takes the bar's colors instead of showing as a gray picture.
+- The README and this changelog use American spelling.
+
 ## 0.1.5 (2026-12-13)
 
-- App icons are drawn in the bar's own colours, as the rest of the bar is: your own shape for the app if you have drawn one, else Omarchy's simplified one, else the app's own icon in grey (README, "A shape of your own"). `oneColor` off brings the coloured icons back.
+- App icons are drawn in the bar's own colors, as the rest of the bar is: your own shape for the app if you have drawn one, else Omarchy's simplified one, else the app's own icon in gray (README, "A shape of your own"). `oneColor` off brings the colored icons back.
 - Icons are no longer faded on windows other than the active one, which made them look fuzzy; the block's own shade still shows which window is active and what is on screen.
 - App icons are sharp at a fractional scale such as 1.6. The fix in 0.1.3 used a pixel ratio that is rounded to a whole number there; the true one is used now, and each icon is drawn at exactly the pixels it is loaded at.
 - `maxWidth` and `unit` work when set without `--json`, as the README showed: the number was saved as text and ignored.

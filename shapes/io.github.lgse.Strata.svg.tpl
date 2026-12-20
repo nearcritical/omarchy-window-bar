@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="16 19 252 252">
+  <title>Strata</title>
+  <desc>The bands of Strata's own logo in one color, without the tile behind them.</desc>
+  <g fill="{{ icon_main }}">
+    <path d="M38 82 142 22 174 40 70 100v24l104 62-32 18L38 142Z"/>
+    <path d="M142 88l104 60v60l-104 60-32-18 104-60v-24l-104-60Z"/>
+    <path d="M174 74l32-18 40 23v36l-72-41Z"/>
+    <path d="M38 176l72 42-32 18-40-23Z"/>
+  </g>
+</svg>

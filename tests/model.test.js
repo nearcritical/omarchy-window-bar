@@ -1,7 +1,7 @@
 // Run: node tests/model.test.js
 // All comparisons are exact: the model returns whole pixels.
 const assert = require("node:assert/strict")
-const { layout } = require("../Model.js")
+const { layout, cutOff } = require("../Model.js")
 
 const view = { x: 0, y: 26, w: 2400, h: 1324 }
 const opts = { height: 16, unit: 52, maxWidth: 260 }
@@ -17,6 +17,17 @@ const win = (address, x, w, y = 39, h = 1298) => ({ address, x, y, w, h })
   assert.equal(out.frame.w, 52)
   assert.ok(out.blocks[1].x >= out.frame.x + out.frame.w, "the hidden window sits outside the frame")
   assert.ok(out.width > out.frame.w, "the strip extends past the frame on the side with hidden windows")
+}
+
+// Only a window that crosses an edge can be scrolled by a click into it; the
+// bar asks Hyprland again and again for as long as this says yes, so a window
+// in full view, or off by a pixel of rounding, must say no.
+{
+  assert.equal(cutOff(win("half off to the left", -1187, 2374), view), true)
+  assert.equal(cutOff(win("half off to the right", 1208, 2374), view), true)
+  assert.equal(cutOff(win("in full view", 13, 2374), view), false)
+  assert.equal(cutOff(win("rounding", -1, 2402), view), false)
+  assert.equal(cutOff(win("no screen yet", -1187, 2374), null), false)
 }
 
 // Windows hidden on the left push the frame to the right, so the side is readable.
@@ -135,4 +146,52 @@ console.log("model: all tests passed")
     // The bar's SVG engine ignores clip paths: ours must not rely on one.
     if (dir === own) assert.doesNotMatch(t, /clip-path=/, f)
   }
+}
+
+// The active window's icon is the lighter of the bar's two colours, and must
+// read on its block: at least 3 to 1 in Jade Light, where the former half
+// strength gave a light icon 2.8.
+{
+  const { activeLook } = require("../Model.js")
+  const c = h => ({ r: parseInt(h.slice(0, 2), 16) / 255, g: parseInt(h.slice(2, 4), 16) / 255, b: parseInt(h.slice(4, 6), 16) / 255 })
+  const lum = c => [[c.r, .2126], [c.g, .7152], [c.b, .0722]].reduce((s, [v, k]) => s + k * (v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4), 0)
+  const jade = [c("162E25"), c("D4E4DD")], nord = [c("d8dee9"), c("2e3440")]
+  const on = activeLook(...jade), mix = k => jade[0][k] * on.strength + jade[1][k] * (1 - on.strength)
+  assert.equal(on.swapped, true)
+  assert.ok((lum(jade[1]) + .05) / (lum({ r: mix("r"), g: mix("g"), b: mix("b") }) + .05) >= 3)
+  assert.deepEqual(activeLook(...nord), { swapped: false, strength: 0.5 })
+}
+
+// A workspace whose windows are hidden must not look like an empty one. Exact.
+{
+  const { layoutWithHidden, hiddenWorkspaceName } = require("../Model.js")
+  const row = [win("a", 13, 1179), win("b", 1208, 1179), win("c", 2403, 1179)]
+  const places = out => out.blocks.map(b => [b.address, b.x, b.w])
+  // Nothing hidden: exactly the ordinary strip.
+  assert.deepEqual(layoutWithHidden(row, [], view, opts), layout(row, view, opts))
+  // All hidden: every block where it was, and no frame, for nothing is on screen.
+  const all = layoutWithHidden([], row, view, opts)
+  assert.deepEqual(places(all), places(layout(row, view, opts)))
+  assert.ok(all.blocks.every(b => b.hidden))
+  assert.equal(all.frame, null)
+  // One hidden window keeps a whole screen's width, so the bar beside it does not shift.
+  assert.equal(layoutWithHidden([], [win("a", 13, 1179)], view, opts).width, 52)
+  // A window opened meanwhile is filled, framed, and comes first; the hidden
+  // row, wherever Hyprland scrolled it, starts after it and covers nothing.
+  const both = layoutWithHidden([win("new", 13, 2374)], [win("a", -2377, 2374), win("b", 13, 2374)], view, opts)
+  assert.deepEqual(both.blocks.map(b => [b.address, b.hidden]), [["new", false], ["a", true], ["b", true]])
+  assert.deepEqual(both.frame, { x: 0, w: 52 })
+  for (let i = 1; i < 3; i++) assert.ok(both.blocks[i].x >= both.blocks[i - 1].x + both.blocks[i - 1].w)
+  // A hidden floating window has no place in the row: it follows it, and alone
+  // it still shows that something is hidden.
+  const float = { ...win("f", 900, 600, 300, 500), floating: true }
+  const mixed = layoutWithHidden([], [float, row[0]], view, opts).blocks
+  assert.deepEqual(mixed.map(b => b.address), ["a", "f"])
+  assert.ok(mixed[1].x >= mixed[0].x + mixed[0].w)
+  assert.equal(layoutWithHidden([], [float], view, opts).blocks.length, 1)
+  assert.deepEqual(layoutWithHidden([], row, null, opts).blocks, [])
+  // The workspace's number goes where the setting says; off, or on a workspace not yet known, none.
+  assert.equal(hiddenWorkspaceName("special:desk{id}", 3), "special:desk3")
+  assert.equal(hiddenWorkspaceName("", 3), "")
+  assert.equal(hiddenWorkspaceName("special:desk{id}", -1), "")
 }

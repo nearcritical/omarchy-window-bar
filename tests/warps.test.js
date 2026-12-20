@@ -94,3 +94,25 @@ assert.deepEqual(run("false", `CLICK(${a}) CLICK(${rejected}) FIRE()`), [
 // Without keepPointer the click is the focus alone.
 assert.deepEqual(M.focusCommand("0xab", false),
   ["hyprctl", "eval", 'hl.dispatch(hl.dsp.focus({window = hl.get_window("address:0xab")}))'])
+
+// A click on a hidden window runs the user's command, which may focus a window
+// itself: warps are held off before it starts, for long enough to move several
+// windows, and put back. Its arguments stay arguments: none is read by a shell.
+{
+  const cmd = M.showCommand(["printf", "%s|", "a b", "$(echo no)", "';"], true, "0xab")
+  assert.deepEqual(run("false", `CLICK(${JSON.stringify(cmd[4])}) FIRE()`), [
+    "timer 1500 oneshot", "warps_off=true", "warps_off=false", "end warps_off=false"])
+  assert.deepEqual(run("true", `CLICK(${JSON.stringify(cmd[4])}) FIRE()`), ["end warps_off=true"])
+  // hyprctl stood in for by one that says what it was given, so no test
+  // reaches a real session. The order matters: the user's command may focus a
+  // window itself, and the clicked one must have the last word.
+  const stub = 'hyprctl() { echo "[$2]" >&2; }; export -f hyprctl; exec 2>&1; "$@"'
+  const said = (c) => execFileSync("bash", ["-c", stub, "t", ...c]).toString()
+  const words = "a b|$(echo no)|';|"
+  assert.equal(said(cmd), "[" + cmd[4] + "]\n" + words + "[" + M.focusCommand("0xab", true)[2] + "]\n")
+  // Without keepPointer nothing is held; an address that is none is not focused.
+  const plain = (a) => said(M.showCommand(["printf", "%s|", "a b", "$(echo no)", "';"], false, a))
+  assert.equal(plain("0xab"), words + "[" + M.focusCommand("0xab", false)[2] + "]\n")
+  assert.equal(plain("0x1 "), words)
+  assert.equal(M.showCommand([], true, "0xab"), null)
+}

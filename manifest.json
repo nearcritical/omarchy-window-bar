@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.nearcritical.window-bar",
   "name": "Window Bar",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "author": "nearcritical",
   "license": "MIT",
   "description": "An Omarchy bar widget that shows every window on your workspace, even the ones scrolled off screen. Click one to go to it.",
@@ -22,7 +22,9 @@
       "unit": 52,
       "maxWidth": 260,
       "keepPointer": true,
-      "oneColor": true
+      "oneColor": true,
+      "hiddenWorkspace": "",
+      "hiddenCommand": []
     }
   }
 }

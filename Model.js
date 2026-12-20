@@ -51,6 +51,48 @@ function layout(wins, view, opts) {
   return { width: Math.round((hi - lo) * sx), blocks: blocks, frame: frame }
 }
 
+// Whether a window reaches past the left or right edge of the screen, by more
+// than a pixel of rounding.
+function cutOff(win, view) {
+  return !!view && (win.x < view.x - 1 || win.x + win.w > view.x + view.w + 1)
+}
+
+// A workspace whose windows are hidden (a "show desktop" key parks them on a
+// special workspace of their own): their row as Hyprland keeps it there, every
+// block marked hidden, to the right of any window opened meanwhile. The frame
+// marks what is on screen, so without such a window there is none.
+// hidden: as wins, with floating: true on the floating ones. Those have no
+// place in the row, so they follow it, one after the other.
+function layoutWithHidden(wins, hidden, view, opts) {
+  if (!hidden || hidden.length === 0 || !view) return layout(wins, view, opts)
+  var lo = view.x, hi = view.x + view.w, end = -Infinity, i
+  for (i = 0; i < wins.length; i++) hi = Math.max(hi, wins[i].x + wins[i].w)
+  for (i = 0; i < hidden.length; i++) {
+    if (hidden[i].floating) continue
+    lo = Math.min(lo, hidden[i].x)
+    end = Math.max(end, hidden[i].x + hidden[i].w)
+  }
+  if (end === -Infinity) end = lo
+  var shift = wins.length > 0 ? hi - lo : 0
+  var all = wins.slice(), isHidden = {}
+  for (i = 0; i < hidden.length; i++) {
+    var win = hidden[i], x = win.x
+    if (win.floating) { x = end; end += win.w }
+    all.push({ address: win.address, x: x + shift, y: win.y, w: win.w, h: win.h })
+    isHidden[win.address] = true
+  }
+  var out = layout(all, view, opts)
+  for (i = 0; i < out.blocks.length; i++) out.blocks[i].hidden = isHidden[out.blocks[i].address] === true
+  if (wins.length === 0) out.frame = null
+  return out
+}
+
+// The name of the workspace that holds another's hidden windows, from the
+// setting: "{id}" stands for the other's number. "" when the setting is off.
+function hiddenWorkspaceName(setting, id) {
+  return setting && id > 0 ? String(setting).split("{id}").join(String(id)) : ""
+}
+
 // A click focuses a window by its address. The address is put into
 // Hyprland's Lua, so only a hex address is accepted. Every command is an
 // argument list for hyprctl, never a shell string.
@@ -74,16 +116,92 @@ function focusCommand(address, keepPointer) {
     "local w = " + win + "; " +
     "if not w then return end; " +
     "local focus = function() hl.dispatch(hl.dsp.focus({window = w})) end; " +
-    "local h = " + HOLD + "; " +
+    holdWarps(600)]
+}
+
+// Runs the Lua function "focus" with the user's warps held off for that long.
+function holdWarps(ms) {
+  return "local h = " + HOLD + "; " +
     'if h or hl.get_config("cursor.no_warps") == false then ' +
       "local s = {}; " +
       "s.timer = hl.timer(function() if " + HOLD + " == s then " + HOLD + " = nil; " +
-        'hl.config({cursor = {no_warps = false}}) end end, {timeout = 600, type = "oneshot"}); ' +
+        'hl.config({cursor = {no_warps = false}}) end end, {timeout = ' + ms + ', type = "oneshot"}); ' +
       HOLD + " = s; " +
       "if h then h.timer:set_enabled(false) end; " +
       "hl.config({cursor = {no_warps = true}}); " +
       "pcall(focus) " +
-    "else pcall(focus) end"]
+    "else pcall(focus) end"
+}
+
+// A click on a hidden window runs the user's own command to bring them all
+// back: a program and its arguments, never a shell string. That command may
+// focus a window too, so with keepPointer warps are held off first, and for
+// longer, as it moves the windows one by one. Once it is done, the window that
+// was clicked takes the focus, whichever the command left it on. null without
+// a command.
+function showCommand(command, keepPointer, address) {
+  if (!command || command.length === 0) return null
+  var focus = focusCommand(address, keepPointer)
+  return ["bash", "-c",
+    'before=$1 after=$2; shift 2; [ -z "$before" ] || hyprctl eval "$before" >/dev/null; ' +
+    '"$@"; [ -z "$after" ] || hyprctl eval "$after" >/dev/null', "window-bar",
+    keepPointer ? "local focus = function() end; " + holdWarps(1500) : "",
+    focus ? focus[2] : ""].concat(command)
+}
+
+// Dragging a block moves its whole column along the row, stacked windows
+// together. The columns, left to right, as { x, w, addresses }: the windows
+// of one column share their left edge.
+function columns(blocks) {
+  var out = []
+  for (var i = 0; i < blocks.length; i++) {
+    var b = blocks[i], last = out[out.length - 1]
+    if (b.hidden) continue
+    if (last && last.x === b.x) { last.w = Math.max(last.w, b.w); last.addresses.push(b.address) }
+    else out.push({ x: b.x, w: b.w, addresses: [b.address] })
+  }
+  return out
+}
+
+// The block at a point on the strip. The gaps between blocks, and above and
+// below them, belong to the nearest block across, as a click there is meant.
+function blockAt(blocks, x, y) {
+  var best = null, far = Infinity
+  for (var i = 0; i < blocks.length; i++) {
+    var b = blocks[i]
+    var d = Math.max(b.x - x, x - b.x - b.w, 0) + Math.max(b.y - y, y - b.y - b.h, 0)
+    if (d < far) { far = d; best = b }
+  }
+  return best
+}
+
+// Where a column dragged by one of its windows lands with the pointer at x:
+// after every other column whose middle is left of the pointer. steps is how
+// many columns it passes, to the left when negative, and mark the x of the gap
+// it would go into. null for a window that has no column.
+function dropAt(blocks, address, x) {
+  var cols = columns(blocks), from = -1, to = 0, i
+  for (i = 0; i < cols.length; i++) if (cols[i].addresses.indexOf(address) >= 0) from = i
+  if (from < 0) return null
+  for (i = 0; i < cols.length; i++) if (i !== from && cols[i].x + cols[i].w / 2 < x) to++
+  var steps = to - from, at = steps > 0 ? cols[to].x + cols[to].w : cols[to].x - 1
+  return { steps: steps, mark: at }
+}
+
+// Moves a window's column that many places, in one command: the window takes
+// the focus, as on a click, and the scrolling layout's own swap does the rest.
+// On another layout nothing happens. Hyprland sends no event for a swap, so
+// the command ends with the one that redraws the strip.
+function moveCommand(address, steps, keepPointer) {
+  if (typeof address !== "string" || !/^0x[0-9a-f]+$/i.test(address)) return null
+  if (typeof steps !== "number" || steps !== Math.round(steps) || steps === 0 || Math.abs(steps) > 100) return null
+  return ["hyprctl", "eval",
+    'local w = hl.get_window("address:' + address + '"); ' +
+    'if not w or w.floating or not w.workspace or w.workspace.tiled_layout ~= "scrolling" then return end; ' +
+    "local focus = function() hl.dispatch(hl.dsp.focus({window = w})); " +
+      "for _ = 1, " + Math.abs(steps) + ' do hl.dispatch(hl.dsp.layout("swapcol ' + (steps < 0 ? "l" : "r") + '")) end; ' +
+      'hl.dispatch(hl.dsp.event("window-bar")) end; ' +
+    (keepPointer ? holdWarps(600) : "focus()")]
 }
 
 // A Chromium web app's window class is "chrome-<site>__<path>-<profile>";
@@ -150,6 +268,19 @@ function iconDrawnSize(side, ratio) {
   return iconSourceSize(side, ratio) / (ratio > 0 ? ratio : 1)
 }
 
+// The active window's block and icon. The icon takes the lighter of the bar's
+// two colours. On a dark bar that is the ink, as on every other block. On a
+// light bar it is the colour behind the bar, and the block is made stronger,
+// so that the light icon reads as well as the dark one did.
+// ink, behind: colours with r, g, b from 0 to 1.
+function activeLook(ink, behind) {
+  function light(c) {
+    function part(v) { return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4) }
+    return 0.2126 * part(c.r) + 0.7152 * part(c.g) + 0.0722 * part(c.b)
+  }
+  return light(behind) > light(ink) ? { swapped: true, strength: 0.65 } : { swapped: false, strength: 0.5 }
+}
+
 // Where an app's one-colour shape may be, best first: the user's own drawing in
 // Omarchy's folder for those, this plugin's for the bar's size, then Omarchy's
 // template. A launcher that names a picture file instead of an icon can only
@@ -181,8 +312,10 @@ function shapeSvg(template, ink, hole) {
 }
 
 if (typeof module !== "undefined") module.exports = {
-  layout: layout, focusCommand: focusCommand, hoverText: hoverText,
+  layout: layout, cutOff: cutOff, layoutWithHidden: layoutWithHidden, hiddenWorkspaceName: hiddenWorkspaceName,
+  showCommand: showCommand, focusCommand: focusCommand,
+  columns: columns, blockAt: blockAt, dropAt: dropAt, moveCommand: moveCommand, hoverText: hoverText,
   webAppHost: webAppHost, className: className, iconSize: iconSize,
   iconSourceSize: iconSourceSize, iconDrawnSize: iconDrawnSize,
-  shapePaths: shapePaths, shapeSvg: shapeSvg
+  shapePaths: shapePaths, shapeSvg: shapeSvg, activeLook: activeLook
 }
