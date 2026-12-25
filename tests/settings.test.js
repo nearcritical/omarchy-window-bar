@@ -10,7 +10,8 @@ assert.deepEqual(manifest.barWidget.defaults, DEFAULTS)
 // The defaults themselves: the size the strip was tuned at, and the pointer
 // kept on the bar (design decision, 2026-12-10: on by default), and the icons
 // in the bar's colours (2026-12-13).
-assert.deepEqual(DEFAULTS, { unit: 52, maxWidth: 260, keepPointer: true, oneColor: true, hiddenWorkspace: "", hiddenCommand: [] })
+assert.deepEqual(DEFAULTS, { unit: 52, maxWidth: 260, keepPointer: true, oneColor: true,
+  floating: true, floatingIgnore: [], pictures: true, roll: true, hiddenWorkspace: "", hiddenCommand: [] })
 // Nothing on the entry: the defaults.
 assert.deepEqual(resolve(undefined), DEFAULTS)
 // Values the user wrote are used when in range.
@@ -33,4 +34,13 @@ assert.deepEqual(resolve({ hiddenWorkspace: "special:desk{id}", hiddenCommand: [
 assert.deepEqual(resolve({ hiddenCommand: "hide" }).hiddenCommand, ["hide"])
 for (const bad of ["", " ", [], [""], ["hide", 3], [null], { a: 1 }, 5, true, null]) assert.deepEqual(resolve({ hiddenCommand: bad }).hiddenCommand, [], JSON.stringify(bad))
 assert.equal(resolve({ hiddenWorkspace: 3 }).hiddenWorkspace, "")
+// Floating windows, pictures and the roll are on unless switched off, and only
+// by a real false.
+assert.deepEqual(resolve({ floating: false, pictures: false, roll: false }), { ...DEFAULTS, floating: false, pictures: false, roll: false })
+assert.deepEqual(resolve({ floating: "false", pictures: 0, roll: null }), DEFAULTS)
+// Titles to leave out: one may be plain text. What is not a title is dropped,
+// and the rest kept, for a title left out by mistake only costs a block.
+assert.deepEqual(resolve({ floatingIgnore: "Menu" }).floatingIgnore, ["Menu"])
+assert.deepEqual(resolve({ floatingIgnore: ["Menu", 3, "", "Hint"] }).floatingIgnore, ["Menu", "Hint"])
+for (const bad of ["", [], {}, 5, true, null, Array(33).fill("x")]) assert.deepEqual(resolve({ floatingIgnore: bad }).floatingIgnore, [], JSON.stringify(bad))
 console.log("ok")

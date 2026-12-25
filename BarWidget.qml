@@ -43,39 +43,45 @@ BarWidget {
     return top && top.address ? "0x" + String(top.address).replace(/^0x/, "") : ""
   }
 
-  // The tiled windows of this monitor's workspace, from Hyprland's last
-  // snapshot; floating windows are not part of the row. While the scratchpad
-  // is on show, its windows instead, sliding in from the top as the
-  // scratchpad drops down.
-  readonly property var windows: root.workspaceId < 0 && !root.scratchShown ? []
-    : root.windowsOn(root.scratchShown ? "special:scratchpad" : "", false)
-
-  // This workspace's windows while a "show desktop" key has put them on a
-  // special workspace of their own (the hiddenWorkspace setting), the floating
-  // ones too: they are drawn as outlines, so a hidden desktop does not look
-  // like an empty one.
-  readonly property var hiddenWindows: {
-    var name = root.scratchShown ? "" : Model.hiddenWorkspaceName(root.conf.hiddenWorkspace, root.workspaceId)
-    return name === "" ? [] : root.windowsOn(name, true)
+  // What the strip draws, from Hyprland's last snapshot, worked out in one go
+  // so that a change of workspace never pairs one's number with another's
+  // windows. The tiled windows of this monitor's workspace; the floating ones,
+  // which are not part of the row; and this workspace's windows while a "show
+  // desktop" key has put them on a special workspace of their own (the
+  // hiddenWorkspace setting), drawn as outlines so a hidden desktop does not
+  // look like an empty one. While the scratchpad is on show, its windows
+  // instead, sliding in from the top as the scratchpad drops down.
+  readonly property var row: {
+    var ws = root.workspaceId, scratch = root.scratchShown
+    var shown = ws < 0 && !scratch ? [] : root.windowsOn(scratch ? "special:scratchpad" : "", ws)
+    var parked = scratch ? "" : Model.hiddenWorkspaceName(root.conf.hiddenWorkspace, ws)
+    return {
+      ws: ws, scratch: scratch,
+      tiled: Model.unmaximized(shown.filter(w => !w.floating), root.view),
+      hidden: parked === "" ? [] : Model.unmaximized(root.windowsOn(parked, ws), root.view),
+      floating: root.conf.floating ? shown.filter(w => w.floating && Model.floatShown(w, root.conf.floatingIgnore)) : []
+    }
   }
+  readonly property var windows: root.row.tiled
 
   // The windows on a workspace by its name, or on the one in view for "".
-  function windowsOn(name, withFloating) {
+  function windowsOn(name, ws) {
     var out = []
     var list = Hyprland.toplevels ? Hyprland.toplevels.values : []
     for (let i = 0; i < list.length; i++) {
       let ipc = list[i].lastIpcObject
       if (!ipc || !ipc.workspace) continue
       if (name !== "" ? String(ipc.workspace.name) !== name
-                      : ipc.workspace.id !== root.workspaceId) continue
-      if ((ipc.floating && !withFloating) || ipc.hidden || ipc.mapped === false) continue
+                      : ipc.workspace.id !== ws) continue
+      if (ipc.hidden || ipc.mapped === false) continue
       if (!ipc.at || !ipc.size || !(ipc.size[0] > 0) || !(ipc.size[1] > 0)) continue
       out.push({
         address: String(ipc.address || ""),
         x: ipc.at[0], y: ipc.at[1], w: ipc.size[0], h: ipc.size[1],
         appId: String(ipc["class"] || ""),
         title: String(ipc.title || ""),
-        floating: !!ipc.floating
+        floating: !!ipc.floating,
+        full: ipc.fullscreen > 0
       })
     }
     return out
@@ -110,7 +116,7 @@ BarWidget {
 
   // Through text, so a refresh that finds nothing moved changes nothing: the
   // blocks are not made anew, and a drag or a hover label on them lives on.
-  readonly property string stripText: JSON.stringify(Model.layoutWithHidden(root.windows, root.hiddenWindows, root.view,
+  readonly property string stripText: JSON.stringify(Model.strip(root.row, root.view,
     { height: root.stripHeight, unit: root.unit, maxWidth: root.maxStripWidth }))
   readonly property var strip: JSON.parse(root.stripText)
 
@@ -148,16 +154,16 @@ BarWidget {
   }
 
   function windowAt(address) {
-    for (let win of root.windows) if (win.address === address) return win
-    for (let win of root.hiddenWindows) if (win.address === address) return win
+    for (let list of [root.row.tiled, root.row.floating, root.row.hidden])
+      for (let win of list) if (win.address === address) return win
     return null
   }
 
   // By address, because a class is not an identity. With keepPointer the
   // pointer stays on the bar; Model.focusCommand does the whole click inside
   // Hyprland, including putting the user's warp setting back.
-  function focusWindow(address) {
-    var cmd = Model.focusCommand(address, root.conf.keepPointer)
+  function focusWindow(address, floating) {
+    var cmd = Model.focusCommand(address, root.conf.keepPointer, floating === true)
     if (cmd !== null) Quickshell.execDetached(cmd)
   }
 
@@ -182,11 +188,62 @@ BarWidget {
     return []
   }
   function clickBlock(block) {
+    peek.leave()
     if (block.hidden) root.showHidden(block.address)
-    else root.focusWindow(block.address)
+    else root.focusWindow(block.address, block.floating)
   }
   function endDrag() { root.dragAddress = ""; root.dragBy = 0; root.drop = null }
-  Connections { target: root; function onStripChanged() { root.endDrag() } }
+  Connections {
+    target: root
+    function onStripChanged() {
+      root.endDrag()
+      peek.leave()
+      root.startRoll()
+    }
+  }
+
+  // The roll: when another workspace comes into view the strip turns like a
+  // square bar round its long axis, up for a higher number and down for a
+  // lower one (Model.rolls, rollSide). The strip is drawn on one of two sides;
+  // the other takes the new one, so the one that leaves stays as it was drawn.
+  property var lastStrip: null
+  property string lastActive: ""     // the active window of the strip in view
+  property string lastActiveOld: ""  // and of the one that leaves
+  property int front: 0
+  property int rollDir: 1
+  property real rollAt: 1
+  property bool rolling: false
+  readonly property var sides: [sideA, sideB]
+  onActiveAddressChanged: root.noteActive()
+  function noteActive() {
+    if (root.lastStrip && root.lastStrip.blocks.some(b => b.address === root.activeAddress)) root.lastActive = root.activeAddress
+  }
+  function startRoll() {
+    var was = root.lastStrip, now = root.strip
+    if (root.conf.roll && rollAnim.duration > 0 && Model.rolls(was, now)) {
+      rollAnim.stop()
+      root.rollDir = now.ws > was.ws ? 1 : -1
+      root.rollAt = 0
+      root.front = 1 - root.front
+      root.lastActiveOld = root.lastActive
+      root.rolling = true
+      rollAnim.start()
+    }
+    root.sides[root.front].strip = now
+    root.lastStrip = now
+    root.noteActive()
+  }
+  // Longer than the 300 ms the bar's other motion keeps to: any shorter and it
+  // no longer reads as a turn.
+  NumberAnimation {
+    id: rollAnim
+    target: root; property: "rollAt"; from: 0; to: 1
+    duration: Style.duration(360); easing.type: Easing.OutCubic
+    onFinished: {
+      root.rolling = false
+      root.sides[1 - root.front].strip = Model.NOTHING
+    }
+  }
 
   // The bar's slot that holds this widget, or null. Its own pointer area lies
   // over the widget and takes every left press, to move the widget along the
@@ -219,10 +276,11 @@ BarWidget {
       if (dragArea.held === null) mouse.accepted = false
     }
     onPositionChanged: mouse => {
-      if (dragArea.held === null || dragArea.held.hidden) return
+      if (dragArea.held === null || dragArea.held.hidden || dragArea.held.floating) return
       // A few pixels are a click with an unsteady hand.
       if (!dragArea.moved && Math.abs(mouse.x - dragArea.pressX) < 5) return
       dragArea.moved = true
+      peek.leave()
       root.dragAddress = dragArea.held.address
       root.dragBy = mouse.x - dragArea.pressX
       root.drop = Model.dropAt(root.strip.blocks, root.dragAddress, mouse.x)
@@ -242,8 +300,9 @@ BarWidget {
 
   // Shown from the first window on, so the strip does not come and go; an
   // empty workspace shows nothing. Hidden windows count.
-  visible: !root.vertical && root.strip.blocks.length >= 1
-  implicitWidth: root.visible ? root.strip.width + (root.framePad + Style.space(6)) * 2 : 0
+  // It stays for the roll to an empty one.
+  visible: !root.vertical && (root.strip.blocks.length >= 1 || root.rolling)
+  implicitWidth: root.visible ? stripItem.width + (root.framePad + Style.space(6)) * 2 : 0
   clip: true
   implicitHeight: root.barSize
 
@@ -271,6 +330,8 @@ BarWidget {
     target: Hyprland
     function onRawEvent(event) {
       var name = event ? String(event.name) : ""
+      // Before the row moves: a window scrolled off screen gives no picture.
+      if (name === "openwindow" || name === "activewindowv2") peek.rowMoves(name === "openwindow")
       if (name === "openwindow" || name === "closewindow" || name === "movewindowv2"
           || name === "activewindowv2" || name === "workspacev2" || name === "focusedmonv2"
           || name === "changefloatingmode" || name === "activespecialv2" || name === "activespecial" || name === "fullscreen" || name === "configreloaded"
@@ -280,79 +341,19 @@ BarWidget {
     }
   }
 
-  Component.onCompleted: { Hyprland.refreshMonitors(); Hyprland.refreshToplevels() }
+  Component.onCompleted: { root.startRoll(); Hyprland.refreshMonitors(); Hyprland.refreshToplevels() }
+
+  Peek { id: peek; widget: root }
 
   Item {
     id: stripItem
     anchors.horizontalCenter: parent.horizontalCenter
     y: (parent.height - height) / 2 + root.slide
-    width: root.strip.width
+    width: Math.max(sideA.width, sideB.width)
     height: root.stripHeight
 
-    Repeater {
-      model: root.strip.blocks
-
-      Rectangle {
-        id: block
-        required property var modelData
-        required property int index
-        readonly property var win: root.windowAt(block.modelData.address)
-        readonly property bool hidden: block.modelData.hidden === true
-        readonly property bool active: !block.hidden && block.modelData.address === root.activeAddress
-        readonly property color ink: root.bar ? root.bar.barForeground : Commons.Color.foreground
-        readonly property color behind: root.bar ? root.bar.background : Commons.Color.background
-        // The scratchpad's blocks are in the accent color, the active one solid,
-        // so an open scratchpad is not taken for a workspace.
-        readonly property color tint: root.scratchShown ? Commons.Color.accent : block.ink
-        readonly property var look: !block.active ? null
-          : root.scratchShown ? { swapped: true, strength: 1 } : Model.activeLook(block.ink, block.behind)
-        readonly property bool swapped: block.look !== null && block.look.swapped
-        // The bar shows a hover label only while its target says the pointer
-        // is on it (Bar.showTooltip), as Omarchy's own buttons do.
-        readonly property bool tooltipHovered: blockMouse.containsMouse
-
-        readonly property bool dragged: root.dragColumn.indexOf(block.modelData.address) >= 0
-        x: modelData.x + (block.dragged ? root.dragBy : 0)
-        z: block.dragged ? 1 : 0
-        opacity: block.dragged ? 0.7 : 1
-        y: modelData.y
-        width: modelData.w
-        height: modelData.h
-        // Plain shapes in the bar's own ink, as the workspace numbers are,
-        // and kept quiet: half strength for the active window (stronger on a
-        // light bar, where its icon is light: Model.activeLook), a quarter for
-        // one on screen, an eighth for one off screen. The app's icon sits in
-        // the middle where the block has room (sized in Model.iconSize),
-        // solid on every block: faded, the block showed through it and it
-        // looked fuzzy (2026-12-13), and in the bar's colours (AppIcon.qml). No letters or numbers (design decisions,
-        // 2026-12-10 and 2026-12-11).
-        radius: Math.min(2, Style.cornerRadius)
-        // A hidden window is an outline: filled means on this workspace now.
-        border.width: block.hidden ? 1 : 0
-        border.color: Qt.rgba(ink.r, ink.g, ink.b, 0.6)
-        color: block.hidden ? "transparent" : Qt.rgba(tint.r, tint.g, tint.b, look ? look.strength : modelData.onScreen ? 0.26 : 0.12)
-
-        AppIcon {
-          anchors.centerIn: parent
-          name: side > 0 && block.win ? root.appIcon(block.win.appId) : ""
-          side: Model.iconSize(block.width, block.height)
-          pixelRatio: root.pixelRatio
-          oneColor: root.conf.oneColor
-          ink: block.swapped ? block.behind : block.ink
-          hole: block.swapped ? block.tint : block.behind
-        }
-
-        MouseArea {
-          id: blockMouse
-          anchors.fill: parent
-          hoverEnabled: true
-          cursorShape: Qt.PointingHandCursor
-          onClicked: root.clickBlock(block.modelData)
-          onEntered: if (root.bar && block.win) root.bar.showTooltip(block, Model.hoverText(block.win, root.appName(block.win.appId)))
-          onExited: if (root.bar) root.bar.hideTooltip(block)
-        }
-      }
-    }
+    Strip { id: sideA; y: -root.framePad; widget: root; hover: peek; old: root.front !== 0 }
+    Strip { id: sideB; y: -root.framePad; widget: root; hover: peek; old: root.front !== 1 }
 
     // Where the column being dragged would land.
     Rectangle {
@@ -363,22 +364,6 @@ BarWidget {
       width: 2
       height: root.stripHeight
       color: Commons.Color.accent
-    }
-
-    // What is on screen: a bar above and below that part of the row, no
-    // sides, so the blocks at the frame's edge are not crossed by a line.
-    Repeater {
-      model: root.strip.frame !== null ? [-root.framePad, root.stripHeight + root.framePad - 2] : []
-      Rectangle {
-        required property var modelData
-        x: root.strip.frame ? root.strip.frame.x : 0
-        y: modelData
-        width: root.strip.frame ? root.strip.frame.w - 1 : 0
-        height: 2
-        radius: 1
-        color: root.scratchShown ? Commons.Color.accent : root.bar ? root.bar.barForeground : Commons.Color.foreground
-        opacity: root.scratchShown ? 1 : 0.5
-      }
     }
   }
 }

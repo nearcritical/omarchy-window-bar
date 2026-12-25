@@ -7,6 +7,10 @@ var DEFAULTS = {
   maxWidth: 260,     // widest the strip grows before it is squeezed
   keepPointer: true, // a click leaves the pointer on the bar
   oneColor: true,    // app icons in the bar's colours, not their own
+  floating: true,    // floating windows after the row
+  floatingIgnore: [], // titles of floating windows that get no block
+  pictures: true,    // a picture of the window on hover
+  roll: true,        // the strip rolls when the workspace changes
   hiddenWorkspace: "", // where a "show desktop" key puts a workspace's windows
   hiddenCommand: []    // what a click on one of those runs: program, arguments
 }
@@ -30,13 +34,28 @@ function commandIn(v) {
   return out[0] === "" ? [] : out
 }
 
+// Titles of windows; one alone may be written as text.
+function titlesIn(v) {
+  if (typeof v === "string") return v === "" ? [] : [v]
+  if (!v || typeof v !== "object" || !(v.length > 0 && v.length <= 32)) return []
+  var out = []
+  for (var i = 0; i < v.length; i++) if (typeof v[i] === "string" && v[i] !== "") out.push(v[i])
+  return out
+}
+
+function onOff(v, fallback) { return typeof v === "boolean" ? v : fallback }
+
 function resolve(entry) {
   entry = entry || {}
   return {
     unit: numIn(entry.unit, 8, 400, DEFAULTS.unit),
     maxWidth: numIn(entry.maxWidth, 40, 2000, DEFAULTS.maxWidth),
-    keepPointer: typeof entry.keepPointer === "boolean" ? entry.keepPointer : DEFAULTS.keepPointer,
-    oneColor: typeof entry.oneColor === "boolean" ? entry.oneColor : DEFAULTS.oneColor,
+    keepPointer: onOff(entry.keepPointer, DEFAULTS.keepPointer),
+    oneColor: onOff(entry.oneColor, DEFAULTS.oneColor),
+    floating: onOff(entry.floating, DEFAULTS.floating),
+    floatingIgnore: titlesIn(entry.floatingIgnore),
+    pictures: onOff(entry.pictures, DEFAULTS.pictures),
+    roll: onOff(entry.roll, DEFAULTS.roll),
     hiddenWorkspace: typeof entry.hiddenWorkspace === "string" ? entry.hiddenWorkspace.trim() : DEFAULTS.hiddenWorkspace,
     hiddenCommand: commandIn(entry.hiddenCommand)
   }

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0 (2026-12-25)
+
+- Hover over a block for a picture of the window, above its name and title. A window scrolled off screen shows as it last looked on screen, with the time. Pictures stay in memory (README, "Pictures"); `pictures` off leaves the name and title.
+- Floating windows are on the strip, after the row. `floatingIgnore` leaves some out by title, `floating` off all of them.
+- The strip rolls over when you change workspace, up to a higher number and down to a lower one. `roll` off changes it at once.
+- The preview is animated, and shows the picture on hover and the roll.
+- A maximized window keeps its own place on the strip. Its block used to cover the other windows' blocks, and the icons ran into each other.
+
 ## 0.1.6 (2026-12-20)
 
 - Drag a block along the strip to move its window, or its column of stacked windows, along the row.

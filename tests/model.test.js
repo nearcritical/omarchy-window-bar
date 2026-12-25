@@ -1,7 +1,7 @@
 // Run: node tests/model.test.js
 // All comparisons are exact: the model returns whole pixels.
 const assert = require("node:assert/strict")
-const { layout, cutOff } = require("../Model.js")
+const { layout, cutOff, unmaximized } = require("../Model.js")
 
 const view = { x: 0, y: 26, w: 2400, h: 1324 }
 const opts = { height: 16, unit: 52, maxWidth: 260 }
@@ -49,6 +49,33 @@ const win = (address, x, w, y = 39, h = 1298) => ({ address, x, y, w, h })
   assert.deepEqual(out.frame, { x: 0, w: 52 })
   assert.deepEqual(out.blocks.map(b => b.onScreen), [true, true])
   assert.equal(out.width, 52)
+}
+
+// A maximized window (Super+Alt+F) covers the others but keeps its place in the
+// row: drawn as reported, its block lay over the others' and the icons ran into
+// each other. (The scratchpad on 2026-12-23: Chrome maximized, left of a PDF.)
+{
+  const full = w => ({ ...w, full: true })
+  const at = w => [w.x, w.y, w.w, w.h]
+  const pdf = win("pdf", 1208, 1179), chrome = full(win("chrome", 13, 2374))
+  const wins = unmaximized([pdf, chrome], view)
+  assert.deepEqual(at(wins[1]), [13, 39, 1195, 1298])
+  assert.equal(wins[0], pdf)
+  const out = layout(wins, view, opts)
+  assert.deepEqual(out.blocks.map(b => b.address), ["chrome", "pdf"])
+  assert.ok(out.blocks[0].x + out.blocks[0].w <= out.blocks[1].x, "the blocks do not overlap")
+  assert.deepEqual(out.frame, { x: 0, w: 52 })
+
+  // In the middle of three, and as the lower half of a column.
+  assert.deepEqual(at(unmaximized([win("a", 13, 780), chrome, win("c", 1607, 780)], view)[1]), [793, 39, 814, 1298])
+  assert.deepEqual(at(unmaximized([win("a", 13, 1179), win("b", 1208, 1179, 39, 640), chrome], view)[2]), [1192, 679, 1195, 658])
+
+  // Nothing beneath it, not maximized, or no room left: as reported.
+  assert.deepEqual(at(unmaximized([chrome], view)[0]), [13, 39, 2374, 1298])
+  assert.deepEqual(at(unmaximized([chrome, win("off screen", 2403, 1179)], view)[0]), [13, 39, 2374, 1298])
+  assert.deepEqual(at(unmaximized([win("wide", 13, 2374), pdf], view)[0]), [13, 39, 2374, 1298])
+  assert.deepEqual(at(unmaximized([chrome, win("all", 13, 2374)], view)[0]), [13, 39, 2374, 1298])
+  assert.deepEqual(unmaximized([chrome], null), [chrome])
 }
 
 // Order follows the screen, left to right, whatever order Hyprland lists them in.

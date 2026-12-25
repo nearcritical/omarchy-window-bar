@@ -10,6 +10,13 @@ assert.deepEqual(M.focusCommand("0x55d1a2b3c4"),
 for (const bad of ["", "55d1", "0x", "0xZZ", '0x1")) os.execute("x', "0x1 ", null, undefined, 12])
   for (const keep of [false, true]) assert.equal(M.focusCommand(bad, keep), null, String(bad))
 
+// A floating window can lie under another, so a click raises it as well; a
+// window in the row is never raised.
+for (const keep of [false, true]) {
+  assert.match(M.focusCommand("0xab", keep, true)[2], /bring_to_top/)
+  assert.doesNotMatch(M.focusCommand("0xab", keep)[2], /bring_to_top/)
+}
+
 // Commands are argument lists for hyprctl, never a shell string.
 // keepPointer: tests/warps.test.js runs the command in Lua.
 
@@ -31,6 +38,10 @@ assert.equal(M.hoverText({ title: "Firefox tips", appId: "firefox" }, "Firefox")
 const long = "x".repeat(500)
 assert.equal(M.hoverText({ title: long, appId: "" }), "x".repeat(199) + "…")
 assert.equal(M.hoverText({ title: long }, "App").length, 200)
+// The card has the name and the title on lines of their own, by the same rules.
+assert.deepEqual(M.hoverParts({ title: "Claude", appId: "x" }, "Claude"), { app: "Claude", title: "" })
+assert.deepEqual(M.hoverParts({ title: "Notes", appId: "x" }, "Plain"), { app: "Plain", title: "Notes" })
+assert.equal(M.hoverParts({ title: long }, "App").title.length, 200)
 // Markup-shaped titles pass through unchanged: Omarchy's bar draws tooltips as
 // plain text, so they show as typed and load nothing.
 assert.equal(M.hoverText({ title: '<img src="https://example.invalid/t">' }), '<img src="https://example.invalid/t">')

@@ -79,5 +79,17 @@ no=$(accent); d 'hl.dsp.window.move({workspace="special:scratchpad", follow=fals
 d 'hl.dsp.workspace.toggle_special("scratchpad")'; sleep 1.5; yes=$(accent); shot 7-scratchpad
 d 'hl.dsp.workspace.toggle_special("scratchpad")'; sleep 1.5
 ok "the scratchpad in the accent color, only while it is open" "$no $yes $(accent)" "False True False"
+# A maximized window keeps its place in the row: no block may lie on another
+# (2026-12-23, the scratchpad with Chrome maximized beside a PDF), in either layout.
+apart() { strip '[.xs, (.blocks | map(.[1:] | tonumber))] | transpose | sort | . as $b | [range(1; length) | $b[. - 1][0] + $b[. - 1][1] / 2 <= $b[.][0] - $b[.][1] / 2] | "\(length + 1) \(all)"'; }
+d 'hl.dsp.window.move({workspace="special:scratchpad", follow=false, window="title:^A$"})'
+for lay in dwindle scrolling; do
+  hyprctl eval "hl.config({general={layout=\"$lay\"}})" >/dev/null; sleep .5
+  d 'hl.dsp.workspace.toggle_special("scratchpad")'; d 'hl.dsp.focus({window="title:^C$"})'
+  d 'hl.dsp.window.fullscreen({mode="maximized"})'; sleep 1.2; shot 8-maximized-$lay
+  hyprctl clients -j | jq -c '.[] | select(.workspace.name == "special:scratchpad") | [.title, .fullscreen, .at, .size]'
+  ok "a maximized window beside another, $lay: two blocks, side by side" "$(apart)" "2 true"
+  d 'hl.dsp.window.fullscreen({mode="maximized"})'; d 'hl.dsp.workspace.toggle_special("scratchpad")'; sleep 1
+done
 ok "the shell is alive, without complaints of ours" "$(kill -0 $Q && echo yes)$(grep -E 'WARN|ERROR' qs.log | grep -F $I | grep -v 'outside of the config folder' | head -3)" yes
 echo END

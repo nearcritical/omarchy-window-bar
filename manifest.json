@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "id": "io.github.nearcritical.window-bar",
   "name": "Window Bar",
-  "version": "0.1.6",
+  "version": "0.2.0",
   "author": "nearcritical",
   "license": "MIT",
-  "description": "An Omarchy bar widget that shows every window on your workspace, even the ones scrolled off screen. Click one to go to it.",
+  "description": "An Omarchy bar widget that shows every window on your workspace, even the ones scrolled off screen. Hover over one for a picture, click to go to it, drag to move it.",
   "kinds": [
     "bar-widget"
   ],
@@ -14,7 +14,7 @@
   },
   "barWidget": {
     "displayName": "Window Bar",
-    "description": "An Omarchy bar widget that shows every window on your workspace, even the ones scrolled off screen. Click one to go to it.",
+    "description": "An Omarchy bar widget that shows every window on your workspace, even the ones scrolled off screen. Hover over one for a picture, click to go to it, drag to move it.",
     "category": "Windows",
     "allowMultiple": false,
     "defaultSection": "left",
@@ -23,6 +23,10 @@
       "maxWidth": 260,
       "keepPointer": true,
       "oneColor": true,
+      "floating": true,
+      "floatingIgnore": [],
+      "pictures": true,
+      "roll": true,
       "hiddenWorkspace": "",
       "hiddenCommand": []
     }

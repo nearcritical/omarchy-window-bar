@@ -1,12 +1,12 @@
 # Window Bar
 
-A widget for the Omarchy bar that shows every window on your workspace at a glance, even the ones scrolled off screen. Click one to go to it.
+A widget for the Omarchy bar that shows every window on your workspace at a glance, even the ones scrolled off screen. Hover over one for a picture of it, click to go to it, or drag it to move it along the row.
 
-Window Bar is made for Hyprland's scrolling layout, where windows sit side by side in a row longer than the screen. It draws the whole row in miniature: each window is a block in proportion to its size, with its app's icon. A frame above and below marks the part your screen shows, the active window stands out most, and windows off screen are faintest.
+Window Bar is made for Hyprland's scrolling layout, where windows sit side by side in a row longer than the screen. It draws the whole row in miniature: each window is a block in proportion to its size, with its app's icon. A frame above and below marks the part your screen shows, the active window stands out most, and windows off screen are faintest. Floating windows follow the row, and when you change workspace the whole strip rolls over to the new one.
 
-![Window Bar on the bar](preview.png)
+![Window Bar on the bar: a picture of a window on hover, and the strip rolling over to another workspace](preview.gif)
 
-It follows your theme, draws in the bar's own text color, and runs nothing in the background: it redraws only when Hyprland reports a change.
+It follows your theme, draws in the bar's own text color, and runs nothing in the background: it does something only when Hyprland reports a change or you point at it.
 
 ## Install
 
@@ -21,11 +21,13 @@ It works best just right of the workspace numbers.
 
 ## What it shows
 
-- One block per tiled window on the workspace on show; floating windows are left out. A workspace with no windows shows nothing.
+- One block per tiled window on the workspace on show. A workspace with no windows shows nothing.
+- Floating windows after the row, as small blocks of one size, since they have no place in it. A click raises the window too.
 - Stacked windows share their column's width, one above the other.
 - While the scratchpad is on show, its windows instead, sliding in from the top, in your theme's accent color so it is not taken for a workspace.
 - The app's icon in the middle of each block, in the bar's own colors: its shape from Omarchy's icon templates, or, for an app Omarchy has not drawn, its own icon in gray. The block behind it shows which window is active. It shrinks to fit a narrow block, and a block too small for it (two windows stacked in one column) stays plain.
-- Hover over a block for the app's name and the window's title.
+- Hover over a block for a picture of the window, the app's name and the window's title. Hyprland gives no picture of a window that is scrolled off screen, so you see it as it last looked on screen, with the time.
+- When you change workspace, the strip rolls over to the new one like a bar with four sides: up to a higher number, down to a lower one. With Hyprland's animations off it changes at once.
 - A click focuses the window, which scrolls it into view.
 - Drag a block along the strip to move its window along the row; a line shows where it will land. Windows stacked in one column move together. This needs the scrolling layout.
 - If you hide your windows with a "show desktop" key, an outline for each hidden one, once you set it up (below).
@@ -66,6 +68,10 @@ On the widget's entry in `~/.config/omarchy/shell.json`, each optional:
 | `maxWidth` | `260` | Widest the strip grows, from 40 to 2000 pixels; a longer row is squeezed to fit. |
 | `oneColor` | `true` | Draw app icons in the bar's own colors. Off, each app's own icon is shown in full color. |
 | `keepPointer` | `true` | Keep the pointer on the bar when you click a block. Hyprland normally moves the pointer to the window it focuses; with this on, Window Bar turns that off for the moment of the click and then puts your own `cursor:no_warps` setting back as it was. |
+| `floating` | `true` | Show floating windows after the row. |
+| `floatingIgnore` | `[]` | Titles of floating windows to leave out, for a program that draws its menus or hints as windows. The whole title, as `hyprctl clients` gives it. |
+| `pictures` | `true` | Show a picture of the window on hover. Off, you get its name and title only, and no picture is ever taken. |
+| `roll` | `true` | Roll the strip when you change workspace. |
 
 A value out of range, or of the wrong type, is ignored and the default used.
 
@@ -77,6 +83,10 @@ omarchy bar set io.github.nearcritical.window-bar maxWidth 320 --json
 omarchy bar set io.github.nearcritical.window-bar keepPointer false --json
 omarchy bar set io.github.nearcritical.window-bar oneColor false --json
 ```
+
+## Pictures
+
+Window Bar takes the pictures itself, through Hyprland, and keeps them small and in memory only: nothing is written to disk or sent anywhere, and they are gone when the bar restarts. It takes one when you hover over a window that is on screen, and, while the row is longer than your screen, of the windows on screen when the focus moves. A window you have told Hyprland to keep out of screen sharing (`no_screen_share`) is black in its picture too.
 
 ## Hidden windows
 

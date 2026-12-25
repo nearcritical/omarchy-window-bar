@@ -51,6 +51,41 @@ function layout(wins, view, opts) {
   return { width: Math.round((hi - lo) * sx), blocks: blocks, frame: frame }
 }
 
+// A maximized window is reported as filling the screen, while the windows it
+// covers keep their places, so drawn as reported it lies on top of their
+// blocks. Its own place is the hole they leave: the largest empty rectangle in
+// what it covers. Windows without full, or with nothing beneath them, are
+// returned as they are, as is a maximized one that has no hole worth drawing.
+function unmaximized(wins, view) {
+  if (!view) return wins
+  return wins.map(function(win) {
+    if (!win.full || win.floating) return win
+    var l = Math.max(win.x, view.x), r = Math.min(win.x + win.w, view.x + view.w)
+    var t = Math.max(win.y, view.y), b = Math.min(win.y + win.h, view.y + view.h)
+    var under = wins.filter(function(o) {
+      return o !== win && !o.full && !o.floating && o.x < r && o.x + o.w > l && o.y < b && o.y + o.h > t
+    })
+    if (under.length === 0) return win
+    // The hole's edges are edges of the windows beneath, or of the window itself.
+    function edges(lo, hi, at, size) {
+      var all = [lo, hi]
+      under.forEach(function(o) { all.push(o[at], o[at] + o[size]) })
+      return all.filter(function(v, i) { return v >= lo && v <= hi && all.indexOf(v) === i }).sort(function(a, c) { return a - c })
+    }
+    var xs = edges(l, r, "x", "w"), ys = edges(t, b, "y", "h"), best = null, area = 0
+    for (var i = 0; i < xs.length; i++) for (var j = i + 1; j < xs.length; j++)
+      for (var k = 0; k < ys.length; k++) for (var m = k + 1; m < ys.length; m++) {
+        var w = xs[j] - xs[i], h = ys[m] - ys[k]
+        if (w < 40 || h < 40 || w * h <= area) continue
+        var free = under.every(function(o) {
+          return o.x >= xs[j] || o.x + o.w <= xs[i] || o.y >= ys[m] || o.y + o.h <= ys[k]
+        })
+        if (free) { area = w * h; best = { x: xs[i], y: ys[k], w: w, h: h } }
+      }
+    return best ? Object.assign({}, win, best) : win
+  })
+}
+
 // Whether a window reaches past the left or right edge of the screen, by more
 // than a pixel of rounding.
 function cutOff(win, view) {
@@ -87,6 +122,88 @@ function layoutWithHidden(wins, hidden, view, opts) {
   return out
 }
 
+// The whole strip: the row, hidden windows and all, then the floating windows,
+// which have no place in it, one after the other behind a gap. They are drawn
+// at one size, large enough for an icon: to scale, most would be too small.
+// They never take more than half the strip, and the row is squeezed for them.
+// row: { ws, scratch, tiled, hidden, floating }, windows as in layout with
+// appId; every block carries its appId, so it can be drawn when its workspace
+// is no longer the one in view.
+var FLOAT_GAP = 5
+var NOTHING = { width: 0, blocks: [], frame: null, ws: 0, scratch: false }
+function strip(row, view, opts) {
+  var floating = view ? row.floating.slice().sort(function(a, b) { return a.x - b.x || a.y - b.y }) : []
+  var n = floating.length, side = Math.min(14, opts.height - 2)
+  var room = n ? Math.min(FLOAT_GAP + n * (side + 1), Math.floor(opts.maxWidth / 2)) : 0
+  var out = layoutWithHidden(row.tiled, row.hidden, view,
+    { height: opts.height, unit: opts.unit, maxWidth: opts.maxWidth - room })
+  var x = out.blocks.length > 0 ? out.width + FLOAT_GAP : 0
+  var w = n ? Math.max(3, Math.min(side, Math.floor((room - FLOAT_GAP) / n) - 1)) : 0
+  for (var i = 0; i < n; i++, x += w + 1) {
+    out.blocks.push({ address: floating[i].address, x: x, y: Math.floor((opts.height - side) / 2), w: w, h: side, onScreen: true, floating: true })
+  }
+  if (n) out.width = x - 1
+  var apps = {}
+  row.tiled.concat(row.hidden, floating).forEach(function(win) { apps[win.address] = win.appId || "" })
+  out.blocks.forEach(function(b) { b.appId = apps[b.address] })
+  out.ws = row.ws
+  out.scratch = row.scratch === true
+  return out
+}
+
+// Whether a floating window gets a block. A helper window of a few pixels is
+// not one anybody opened, and some programs draw their menus and hints as
+// windows of their own: the user names those by title.
+function floatShown(win, ignored) {
+  return win.w >= 60 && win.h >= 40 && ignored.indexOf(win.title) < 0
+}
+
+// The roll: the strip turns like a square bar round its long axis when another
+// workspace comes into view. Only then: not for the scratchpad, which drops
+// down, nor when the first strip is drawn, nor between two empty workspaces.
+function rolls(was, now) {
+  return !!was && !!now && was.ws > 0 && now.ws > 0 && was.ws !== now.ws && !was.scratch && !now.scratch
+    && was.blocks.length + now.blocks.length > 0
+}
+
+// One side of the bar as it turns, at p from 0 to 1: the old strip leaves at
+// the top and the new one comes from below when dir is 1, the other way round
+// when it is -1. h is the height of a side, cx the middle it is looked at from,
+// at the distance of ROLL_EYE. The result is a 4 by 4 matrix, row by row, for
+// an item that is h high, and how much of the light it has lost, 0 to 1.
+// Depth is left out of the matrix (its third row): the bar is flat.
+var ROLL_EYE = 400
+function rollSide(old, p, dir, h, cx) {
+  var a = (old ? p : p - 1) * dir * Math.PI / 2
+  var c = Math.cos(a), s = Math.sin(a), r = h / 2
+  var wy = -s / ROLL_EYE, w0 = 1 + (r - r * c + r * s) / ROLL_EYE
+  return {
+    m: [1, cx * wy, 0, cx * w0 - cx,
+        0, c + r * wy, 0, r * w0 - r * c - r * s,
+        0, 0, 1, 0,
+        0, wy, 0, w0],
+    dark: Math.abs(s)
+  }
+}
+
+// The size a window's picture is drawn at: its own shape, as large as fits,
+// and never larger than the window.
+function pictureSize(w, h, maxW, maxH) {
+  if (!(w > 0 && h > 0)) return { w: 0, h: 0 }
+  var s = Math.min(1, maxW / w, maxH / h)
+  return { w: Math.max(1, Math.round(w * s)), h: Math.max(1, Math.round(h * s)) }
+}
+
+// The windows to take a picture of before the row may move: those on screen,
+// for Hyprland gives none of a window that is scrolled off it. Nothing while
+// the whole row fits, unless a new window is about to push it.
+function toPicture(tiled, view, opening) {
+  if (!view || !(opening || tiled.some(function(win) { return cutOff(win, view) }))) return []
+  return tiled.filter(function(win) {
+    return Math.min(win.x + win.w, view.x + view.w) - Math.max(win.x, view.x) > 1
+  }).map(function(win) { return win.address })
+}
+
 // The name of the workspace that holds another's hidden windows, from the
 // setting: "{id}" stands for the other's number. "" when the setting is off.
 function hiddenWorkspaceName(setting, id) {
@@ -108,14 +225,16 @@ function hiddenWorkspaceName(setting, id) {
 // and the focus cannot stop the command, so a rejected focus still ends in
 // the setting being put back.
 var HOLD = "__window_bar_hold"
-function focusCommand(address, keepPointer) {
+// floating: such a window can lie under another, so it is raised as well.
+function focusCommand(address, keepPointer, floating) {
   if (typeof address !== "string" || !/^0x[0-9a-f]+$/i.test(address)) return null
   var win = 'hl.get_window("address:' + address + '")'
-  if (!keepPointer) return ["hyprctl", "eval", "hl.dispatch(hl.dsp.focus({window = " + win + "}))"]
+  var raise = floating ? "; hl.dispatch(hl.dsp.window.bring_to_top())" : ""
+  if (!keepPointer) return ["hyprctl", "eval", "hl.dispatch(hl.dsp.focus({window = " + win + "}))" + raise]
   return ["hyprctl", "eval",
     "local w = " + win + "; " +
     "if not w then return end; " +
-    "local focus = function() hl.dispatch(hl.dsp.focus({window = w})) end; " +
+    "local focus = function() hl.dispatch(hl.dsp.focus({window = w}))" + raise + " end; " +
     holdWarps(600)]
 }
 
@@ -156,7 +275,7 @@ function columns(blocks) {
   var out = []
   for (var i = 0; i < blocks.length; i++) {
     var b = blocks[i], last = out[out.length - 1]
-    if (b.hidden) continue
+    if (b.hidden || b.floating) continue
     if (last && last.x === b.x) { last.w = Math.max(last.w, b.w); last.addresses.push(b.address) }
     else out.push({ x: b.x, w: b.w, addresses: [b.address] })
   }
@@ -227,8 +346,8 @@ var MAX_HOVER = 200
 // appName is the desktop entry's name when the caller found one, else the
 // window's class stands in. A title that is the app's name, or ends with it
 // after a dash ("Inbox — Mozilla Firefox"), drops the repeat.
-function hoverText(win, appName) {
-  if (!win) return ""
+function hoverParts(win, appName) {
+  if (!win) return { app: "", title: "" }
   var app = String(appName || className(win.appId)).trim()
   var title = String(win.title || "").trim()
   if (app) {
@@ -243,8 +362,12 @@ function hoverText(win, appName) {
       }
     }
   }
-  var t = app && title ? app + " \u2014 " + title : (app || title)
-  return t.length > MAX_HOVER ? t.slice(0, MAX_HOVER - 1) + "\u2026" : t
+  return { app: capped(app), title: capped(title) }
+}
+function capped(t) { return t.length > MAX_HOVER ? t.slice(0, MAX_HOVER - 1) + "\u2026" : t }
+function hoverText(win, appName) {
+  var p = hoverParts(win, appName)
+  return capped(p.app && p.title ? p.app + " \u2014 " + p.title : (p.app || p.title))
 }
 
 // The app icon drawn in a block: the block's smaller side less a pixel of
@@ -312,9 +435,10 @@ function shapeSvg(template, ink, hole) {
 }
 
 if (typeof module !== "undefined") module.exports = {
-  layout: layout, cutOff: cutOff, layoutWithHidden: layoutWithHidden, hiddenWorkspaceName: hiddenWorkspaceName,
+  strip: strip, NOTHING: NOTHING, floatShown: floatShown, rolls: rolls, rollSide: rollSide, pictureSize: pictureSize, toPicture: toPicture,
+  layout: layout, unmaximized: unmaximized, cutOff: cutOff, layoutWithHidden: layoutWithHidden, hiddenWorkspaceName: hiddenWorkspaceName,
   showCommand: showCommand, focusCommand: focusCommand,
-  columns: columns, blockAt: blockAt, dropAt: dropAt, moveCommand: moveCommand, hoverText: hoverText,
+  columns: columns, blockAt: blockAt, dropAt: dropAt, moveCommand: moveCommand, hoverText: hoverText, hoverParts: hoverParts,
   webAppHost: webAppHost, className: className, iconSize: iconSize,
   iconSourceSize: iconSourceSize, iconDrawnSize: iconDrawnSize,
   shapePaths: shapePaths, shapeSvg: shapeSvg, activeLook: activeLook
